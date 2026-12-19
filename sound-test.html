@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>モバイルサイネージ 音声診断</title>
+<style>
+:root{color-scheme:dark;font:16px/1.5 system-ui,sans-serif;background:#101010;color:#f0f0f0}
+body{max-width:780px;margin:24px auto;padding:0 16px}h1{font-size:1.4rem}h2{font-size:1rem}
+button{font:inherit;padding:10px 14px;margin:4px 4px 4px 0;background:#252525;color:white;border:1px solid #999;border-radius:5px;cursor:pointer}button:disabled{opacity:.45}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:14px;border:1px solid #555;background:#171717;font-size:.85rem}
+#stage{font-weight:bold;min-height:1.5em;color:#b5e6ff}small{color:#ccc}
+</style>
+<script src="signage-sound.js?v=0.1.6"></script>
+</head>
+<body>
+<h1>モバイルサイネージ 音声診断</h1>
+<p>現在の再生プログラム（v0.1.6）を使い、音源の読込と音声の再生を確認します。既存の設定や運行情報には変更を加えません。</p>
+<h2>音声試験</h2>
+<button id="run">音声試験開始</button>
+<button id="tone">Web Audio確認音</button>
+<p id="stage" role="status" aria-live="polite">「音声試験開始」を押してください。</p>
+<p><small>試験順序：ボタン音（ピッ） → パタパタ音（2秒） → モーター音（3秒）。その後、Web Audio確認音を押すと比較用の電子音が鳴ります。</small></p>
+<h2>診断結果</h2>
+<button id="copy">結果をコピー</button>
+<pre id="log" aria-live="polite"></pre>
+<script>
+'use strict';
+const el=id=>document.getElementById(id);
+const log=s=>{el('log').textContent+='['+new Date().toLocaleTimeString('ja-JP')+'] '+s+'\n';};
+const stage=s=>{el('stage').textContent=s;log(s);};
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+let running=false,engine=null,ctx=null,toneCtx=null;
+const lock=b=>{running=b;el('run').disabled=b;el('tone').disabled=b;};
+const err=e=>e?.name+': '+e?.message;
+function options(){
+  try {
+    const v=JSON.parse(localStorage.getItem('mobile-signage.settings.v1')||'{}');
+    log('実際の保存設定：演出 '+((v.animation??true)?'ON':'OFF')+' ／ 効果音 '+((v.effects??true)?'ON':'OFF')+' ／ 音量 '+(v.volume??30)+'% ／ ボタン音 '+((v.buttonSound??true)?'ON':'OFF'));
+  }catch(e){log('保存設定読込不可: '+err(e));}
+}
+function newContext(){
+  const AC=window.AudioContext||window.webkitAudioContext;
+  if(!AC)throw new Error('AudioContext 非対応');
+  const c=new AC();
+  if(c.addEventListener)c.addEventListener('statechange',()=>log('AudioContext状態: '+c.state));
+  return c;
+}
+function timeout(p,ms){
+  let timer;
+  return Promise.race([Promise.resolve(p),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('応答待ちタイムアウト')),ms);})]).finally(()=>clearTimeout(timer));
+}
+function state(){if(engine)log('アプリ音声状態: '+JSON.stringify(engine.getState()));}
+function newEngine(){
+  if(!window.SignageSound?.createEngine)throw Error('signage-sound.js を読み込めません');
+  return window.SignageSound.createEngine({
+    audioContext:()=>{
+      ctx=newContext();
+      log('AudioContext生成: '+ctx.state+' / '+ctx.sampleRate+'Hz');
+      const decode=ctx.decodeAudioData.bind(ctx);
+      ctx.decodeAudioData=async data=>{
+        try{const b=await decode(data);log('音源デコード成功: '+b.duration.toFixed(3)+'秒');return b;}
+        catch(e){log('デコード失敗: '+err(e));throw e;}
+      };
+      return ctx;
+    },
+    fetcher:async file=>{
+      try{const r=await fetch(file,{cache:'force-cache',credentials:'same-origin'});log(file+' : HTTP '+r.status);return r;}
+      catch(e){log(file+' 取得失敗: '+err(e));throw e;}
+    },
+    visible:()=>!document.hidden
+  });
+}
+el('run').onclick=async()=>{
+  if(running)return;
+  lock(true);el('log').textContent='';
+  let endMotion=()=>{},endRoll=()=>{};
+  try{
+    log('音声診断 v1 / '+location.origin);
+    log('ブラウザ: '+navigator.userAgent);
+    log('ページ表示: '+document.visibilityState);
+    options();
+    if(engine)engine.hide();
+    if(ctx&&ctx.state!=='closed')ctx.close().catch(()=>{});
+    engine=newEngine();
+    engine.configure({animation:true,effects:true,auto:false,volume:50,button:true});
+    stage('音源の読み込みと音声開始処理');
+    const ok=await timeout(engine.unlock(),12000);
+    log('音源読込結果: '+(ok?'正常':'異常'));state();
+    if(!ok||!engine.getState().unlocked)throw Error('音声開始または音源読込に失敗');
+    await sleep(300);
+    stage('① ボタン音（ピッ）');
+    engine.beep();
+    await sleep(1200);
+    stage('② パタパタ音（2秒間）');
+    endMotion=engine.beginMotion('manual');
+    let ticks=0;
+    for(let i=0;i<14;i++){if(engine.tick('manual'))ticks++;await sleep(143);}
+    endMotion();
+    log('フラップ音再生要求: '+ticks+' / 14 回');
+    await sleep(600);
+    stage('③ モーター音（3秒間）');
+    endRoll=engine.beginRoll('manual');state();
+    await sleep(3000);
+    endRoll();state();
+    stage('音声試験終了。聞こえた音を確認してください。');
+  }catch(e){stage('音声試験エラー: '+err(e));state();}
+  finally{endMotion();endRoll();engine?.stopMotion();lock(false);}
+};
+el('tone').onclick=async()=>{
+  if(running)return;
+  lock(true);
+  try{
+    if(toneCtx&&toneCtx.state!=='closed')toneCtx.close().catch(()=>{});
+    toneCtx=newContext();
+    await timeout(toneCtx.resume(),6000);
+    const t=toneCtx.currentTime,o=toneCtx.createOscillator(),g=toneCtx.createGain();
+    o.type='sine';o.frequency.value=880;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.12,t+.02);g.gain.setValueAtTime(.12,t+.45);g.gain.linearRampToValueAtTime(0,t+.5);o.connect(g);g.connect(toneCtx.destination);o.start(t);o.stop(t+.5);
+    stage('Web Audio確認音（0.5秒）');log('確認音の再生状態: '+toneCtx.state);await sleep(600);stage('Web Audio確認音 終了');
+  }catch(e){stage('Web Audio確認音エラー: '+err(e));}
+  finally{lock(false);}
+};
+el('copy').onclick=async()=>{
+  try{await navigator.clipboard.writeText(el('log').textContent);el('stage').textContent='診断結果をコピーしました。';}
+  catch{const range=document.createRange();range.selectNodeContents(el('log'));const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);el('stage').textContent='結果を選択しました。コピーしてください。';}
+};
+document.addEventListener('visibilitychange',()=>{if(document.hidden){engine?.hide();if(toneCtx?.state==='running')toneCtx.suspend().catch(()=>{});}});
+log('現行音声プログラム: '+(window.SignageSound?.createEngine?'読込済み':'未読込'));
+options();
+</script>
+</body>
+</html>
