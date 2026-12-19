@@ -2,156 +2,184 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport"
-          content="width=device-width, initial-scale=1.0">
-    <title>モバイルサイネージ API詳細解析</title>
-
-    <style>
-        body {
-            font-family: sans-serif;
-            background: #f4f5f7;
-            color: #222;
-            margin: 0;
-            padding: 20px;
-        }
-
-        main {
-            max-width: 1000px;
-            margin: auto;
-        }
-
-        h1 {
-            font-size: 24px;
-        }
-
-        .test-label {
-            color: #b00020;
-            font-weight: bold;
-        }
-
-        button {
-            padding: 12px 20px;
-            margin: 5px 5px 5px 0;
-            font-size: 16px;
-            cursor: pointer;
-        }
-
-        .panel {
-            background: white;
-            border: 1px solid #ccc;
-            border-radius: 8px;
-            padding: 16px;
-            margin: 16px 0;
-        }
-
-        pre {
-            background: #181818;
-            color: #eee;
-            padding: 15px;
-            border-radius: 6px;
-            white-space: pre-wrap;
-            overflow-wrap: anywhere;
-            font-size: 13px;
-            line-height: 1.6;
-            max-height: 650px;
-            overflow-y: auto;
-        }
-
-        #summary {
-            font-weight: bold;
-            margin-top: 15px;
-        }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>モバイルサイネージ API詳細解析</title>
+<style>
+* {
+    box-sizing: border-box;
+}
+body {
+    margin: 0;
+    padding: 20px;
+    background: #f1f3f5;
+    color: #222;
+    font-family: sans-serif;
+}
+main {
+    max-width: 1100px;
+    margin: auto;
+    padding: 20px;
+    background: white;
+    border-radius: 8px;
+}
+h1 {
+    font-size: 24px;
+}
+.version {
+    color: #666;
+    font-size: 13px;
+}
+.buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin: 20px 0;
+}
+button {
+    padding: 12px 18px;
+    border: 0;
+    border-radius: 5px;
+    background: #245da8;
+    color: white;
+    font-size: 15px;
+    cursor: pointer;
+}
+button:disabled {
+    background: #aaa;
+    cursor: default;
+}
+#status {
+    padding: 12px;
+    margin: 12px 0;
+    background: #eee;
+    border-radius: 5px;
+    font-weight: bold;
+}
+#status.ok {
+    background: #e4f4e8;
+    color: #176b32;
+}
+#status.ng {
+    background: #fbe5e5;
+    color: #b00020;
+}
+#log {
+    padding: 15px;
+    background: #15191e;
+    color: #e9edf1;
+    border-radius: 5px;
+    min-height: 250px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-family: monospace;
+    font-size: 13px;
+    line-height: 1.6;
+}
+</style>
 </head>
-
 <body>
 <main>
+<h1>モバイルサイネージ API詳細解析</h1>
+<div class="version">解析プログラム Version 1.1 ／ 試験環境</div>
 
-    <div class="test-label">試験環境</div>
+<div class="buttons">
+    <button id="start">データ解析開始</button>
+    <button id="copy" disabled>解析結果をコピー</button>
+    <button id="save" disabled>全データ保存</button>
+</div>
 
-    <h1>モバイルサイネージ</h1>
-    <h2>APIデータ詳細解析</h2>
-
-    <div class="panel">
-
-        <button id="startButton">
-            データ解析開始
-        </button>
-
-        <button id="copyButton">
-            解析結果をコピー
-        </button>
-
-        <button id="saveButton" disabled>
-            全データ保存
-        </button>
-
-        <div id="summary">解析未実施</div>
-
-    </div>
-
-    <div class="panel">
-        <h3>解析結果</h3>
-        <pre id="log">データ解析開始ボタンを押してください。</pre>
-    </div>
-
+<div id="status">解析開始待ち</div>
+<pre id="log">「データ解析開始」を押してください。</pre>
 </main>
 
 <script>
 "use strict";
 
-const BASE_URL =
-    "https://www.naga-den-spmap.com/api/";
+const BASE_URL = "https://www.naga-den-spmap.com/api/";
+const TIMEOUT_MS = 15000;
 
-const ENDPOINTS = [
+const API_NAMES = [
     "location_data",
     "message",
     "master"
 ];
 
-const TIMEOUT_MS = 15000;
+const startButton = document.getElementById("start");
+const copyButton = document.getElementById("copy");
+const saveButton = document.getElementById("save");
+const statusElement = document.getElementById("status");
+const logElement = document.getElementById("log");
 
-const startButton =
-    document.getElementById("startButton");
-
-const copyButton =
-    document.getElementById("copyButton");
-
-const saveButton =
-    document.getElementById("saveButton");
-
-const logElement =
-    document.getElementById("log");
-
-const summary =
-    document.getElementById("summary");
-
+let savedData = null;
+let logLines = [];
 let running = false;
-let allData = {};
+let allTrains = [];
+let stationNames = new Map();
+let stationConflicts = [];
 
-function addLog(message = "") {
-    logElement.textContent += message + "\n";
+function log(text = "") {
+    logLines.push(String(text));
+    logElement.textContent = logLines.join("\n");
 }
 
-function dataType(value) {
-    if (value === null) {
-        return "null";
-    }
+function setStatus(text, type = "") {
+    statusElement.textContent = text;
+    statusElement.className = type;
+}
 
-    if (Array.isArray(value)) {
-        return "array";
-    }
+function isObject(value) {
+    return value !== null &&
+        typeof value === "object" &&
+        !Array.isArray(value);
+}
 
+function valueType(value) {
+    if (value === null) return "null";
+    if (Array.isArray(value)) return "array";
     return typeof value;
 }
 
-function printJson(value) {
-    addLog(JSON.stringify(value, null, 2));
+function fieldSummary(records) {
+    const fields = new Map();
+
+    for (const record of records) {
+        if (!isObject(record)) continue;
+
+        for (const [key, value] of Object.entries(record)) {
+            if (!fields.has(key)) {
+                fields.set(key, {
+                    types: new Set(),
+                    present: 0,
+                    nullCount: 0
+                });
+            }
+
+            const field = fields.get(key);
+
+            field.types.add(valueType(value));
+            field.present++;
+
+            if (value === null) {
+                field.nullCount++;
+            }
+        }
+    }
+
+    for (const [key, field] of fields) {
+        log(
+            key +
+            " | 型: " +
+            [...field.types].join(", ") +
+            " | 存在: " +
+            field.present + "/" + records.length +
+            " | null: " +
+            field.nullCount
+        );
+    }
 }
 
-async function fetchApi(endpoint) {
-
+async function fetchApi(name) {
     const controller = new AbortController();
 
     const timer = setTimeout(
@@ -159,222 +187,383 @@ async function fetchApi(endpoint) {
         TIMEOUT_MS
     );
 
-    const startedAt = performance.now();
+    const started = performance.now();
 
     try {
-        const response = await fetch(
-            BASE_URL + endpoint,
-            {
-                method: "GET",
-                mode: "cors",
-                credentials: "omit",
-                cache: "no-store",
-                signal: controller.signal
-            }
-        );
+        const response = await fetch(BASE_URL + name, {
+            method: "GET",
+            mode: "cors",
+            credentials: "omit",
+            cache: "no-store",
+            signal: controller.signal
+        });
+
+        log("HTTP: " + response.status);
 
         if (!response.ok) {
-            throw new Error(
-                "HTTP " + response.status
-            );
+            throw new Error("HTTP " + response.status);
         }
 
-        const rawText = await response.text();
-        const data = JSON.parse(rawText);
+        const text = await response.text();
 
-        const elapsed = Math.round(
-            performance.now() - startedAt
+        log(
+            "通信時間: " +
+            Math.round(performance.now() - started) +
+            " ms"
         );
 
-        addLog("HTTP: " + response.status);
-        addLog("通信時間: " + elapsed + " ms");
-        addLog(
+        log(
             "取得サイズ: " +
-            new TextEncoder().encode(rawText).length +
+            new TextEncoder().encode(text).length +
             " bytes"
         );
 
-        return data;
+        return JSON.parse(text);
 
     } finally {
         clearTimeout(timer);
     }
 }
 
-function analyzeArray(records, name) {
-
-    addLog(name + " 件数: " + records.length);
-
-    const fieldMap = new Map();
-
-    for (const record of records) {
-
-        if (
-            record === null ||
-            typeof record !== "object" ||
-            Array.isArray(record)
-        ) {
-            continue;
-        }
-
-        for (const [key, value] of
-            Object.entries(record)) {
-
-            if (!fieldMap.has(key)) {
-                fieldMap.set(key, {
-                    types: new Set(),
-                    present: 0,
-                    nulls: 0
-                });
-            }
-
-            const field = fieldMap.get(key);
-
-            field.types.add(dataType(value));
-            field.present++;
-
-            if (value === null) {
-                field.nulls++;
-            }
-        }
-    }
-
-    addLog("");
-    addLog("フィールド一覧:");
-
-    for (const [key, field] of fieldMap) {
-
-        addLog(
-            key +
-            " | 型: " +
-            Array.from(field.types).join(", ") +
-            " | 存在: " +
-            field.present +
-            "/" +
-            records.length +
-            " | null: " +
-            field.nulls
-        );
-    }
-}
-
 function analyzeLocation(data) {
+    log();
+    log("【車両位置情報】");
 
-    addLog("");
-    addLog("【車両位置情報】");
-
-    if (
-        data === null ||
-        typeof data !== "object" ||
-        !Array.isArray(data.datas)
-    ) {
+    if (!isObject(data)) {
         throw new Error(
-            "location_data.datas が配列ではありません"
+            "location_data がオブジェクトではありません"
         );
     }
 
-    addLog("API時刻:");
-    printJson(data.time ?? null);
-
-    const records = data.datas;
-
-    analyzeArray(records, "車両");
-
-    const courses = new Map();
-
-    for (const record of records) {
-
-        if (
-            record === null ||
-            typeof record !== "object"
-        ) {
-            continue;
-        }
-
-        const key =
-            record.course === undefined
-                ? "未定義"
-                : JSON.stringify(record.course);
-
-        courses.set(
-            key,
-            (courses.get(key) || 0) + 1
+    if (!isObject(data.datas)) {
+        throw new Error(
+            "location_data.datas がオブジェクトではありません"
         );
     }
 
-    addLog("");
-    addLog("course別車両数:");
+    const groups = Object.entries(data.datas);
+    const trains = [];
+    const errors = [];
+    const warnings = [];
+    const seenTrainNumbers = new Set();
+    const courseCounts = new Map();
+    const arrowCounts = new Map();
+    const lineCounts = new Map();
 
-    for (const [key, count] of courses) {
-        addLog(key + ": " + count + " 台");
-    }
+    let lowFloorCount = 0;
+    let stoppedCount = 0;
+    let movingCount = 0;
+    let unknownPositionCount = 0;
+    let estimateCount = 0;
+    let nullEstimateCount = 0;
+    let multipleTrainGroups = 0;
 
-    addLog("");
-    addLog("車両別概要:");
+    log("APIデータ時刻: " + JSON.stringify(data.time));
+    log("位置グループ数: " + groups.length);
 
-    for (const record of records) {
-
-        if (
-            record === null ||
-            typeof record !== "object"
-        ) {
+    for (const [placeId, group] of groups) {
+        if (!isObject(group)) {
+            errors.push(
+                "位置ID " + placeId + ": グループ形式異常"
+            );
             continue;
         }
 
-        const item = {};
+        if (!Array.isArray(group.trains)) {
+            errors.push(
+                "位置ID " + placeId + ": trains形式異常"
+            );
+            continue;
+        }
 
-        for (const [key, value] of
-            Object.entries(record)) {
+        if (group.trains.length > 1) {
+            multipleTrainGroups++;
+        }
+
+        for (const train of group.trains) {
+            if (!isObject(train)) {
+                errors.push(
+                    "位置ID " + placeId + ": 車両形式異常"
+                );
+                continue;
+            }
+
+            const record = {
+                ...train,
+                group_place_id: placeId,
+                group_arrow: group.arrow
+            };
+
+            trains.push(record);
+
+            const trainNo = train.train_no;
 
             if (
-                value === null ||
-                typeof value !== "object"
+                trainNo === null ||
+                trainNo === undefined ||
+                String(trainNo).trim() === ""
             ) {
-                item[key] = value;
+                errors.push(
+                    "位置ID " + placeId + ": 車号なし"
+                );
+            } else {
+                const key = String(trainNo);
+
+                if (seenTrainNumbers.has(key)) {
+                    warnings.push("車号重複: " + key);
+                }
+
+                seenTrainNumbers.add(key);
+            }
+
+            if (
+                train.place_id !== undefined &&
+                String(train.place_id) !== placeId
+            ) {
+                warnings.push(
+                    "位置ID不一致: " + trainNo
+                );
+            }
+
+            const course = String(
+                train.course ?? "未設定"
+            );
+
+            courseCounts.set(
+                course,
+                (courseCounts.get(course) || 0) + 1
+            );
+
+            const arrow = String(
+                group.arrow ?? "未設定"
+            );
+
+            arrowCounts.set(
+                arrow,
+                (arrowCounts.get(arrow) || 0) + 1
+            );
+
+            const line = String(
+                train.line_id ?? "未設定"
+            );
+
+            lineCounts.set(
+                line,
+                (lineCounts.get(line) || 0) + 1
+            );
+
+            if (train.low_floor_flg === true) {
+                lowFloorCount++;
+            }
+
+            const former = train.station_name_former;
+            const latter = train.station_name_latter;
+
+            if (
+                typeof former !== "string" ||
+                typeof latter !== "string" ||
+                !former ||
+                !latter
+            ) {
+                unknownPositionCount++;
+            } else if (former === latter) {
+                stoppedCount++;
+            } else {
+                movingCount++;
+            }
+
+            if (!Array.isArray(train.arriving_estimate)) {
+                errors.push(
+                    "到着予想データ形式異常: " + trainNo
+                );
+                continue;
+            }
+
+            for (const estimate of train.arriving_estimate) {
+                if (!isObject(estimate)) {
+                    errors.push(
+                        "到着予想項目形式異常: " + trainNo
+                    );
+                    continue;
+                }
+
+                estimateCount++;
+
+                if (estimate.time === null) {
+                    nullEstimateCount++;
+                } else if (
+                    typeof estimate.time !== "string" ||
+                    !/^([01]\d|2[0-3]):[0-5]\d$/.test(
+                        estimate.time
+                    )
+                ) {
+                    warnings.push(
+                        "到着予想時刻形式要確認: " +
+                        trainNo + " / " +
+                        JSON.stringify(estimate.time)
+                    );
+                }
+
+                if (
+                    estimate.no === undefined ||
+                    estimate.no === null ||
+                    typeof estimate.ja !== "string" ||
+                    !estimate.ja.trim()
+                ) {
+                    warnings.push(
+                        "停留場番号・名称欠損: " + trainNo
+                    );
+                    continue;
+                }
+
+                const no = String(estimate.no);
+                const name = estimate.ja;
+
+                if (
+                    stationNames.has(no) &&
+                    stationNames.get(no) !== name
+                ) {
+                    stationConflicts.push(
+                        no + ": " +
+                        stationNames.get(no) +
+                        " / " + name
+                    );
+                } else {
+                    stationNames.set(no, name);
+                }
             }
         }
-
-        addLog(JSON.stringify(item));
     }
 
-    addLog("");
-    addLog("車両データ詳細サンプル（最大3台）:");
+    allTrains = trains;
 
-    records.slice(0, 3).forEach(
-        (record, index) => {
-            addLog("");
-            addLog("サンプル " + (index + 1));
-            printJson(record);
-        }
-    );
+    log("取得車両数: " + trains.length);
+    log("車号の種類数: " + seenTrainNumbers.size);
+    log("複数車両位置グループ数: " + multipleTrainGroups);
+    log("低床車両数: " + lowFloorCount);
+    log("前後停留場名一致: " + stoppedCount);
+    log("前後停留場名不一致: " + movingCount);
+    log("位置判定不能: " + unknownPositionCount);
+    log("到着予想項目数: " + estimateCount);
+    log("到着予想時刻null件数: " + nullEstimateCount);
+    log("取得停留場名称数: " + stationNames.size);
+
+    log();
+    log("【系統番号別集計】");
+
+    for (const [key, count] of courseCounts) {
+        log("course=" + key + ": " + count + "台");
+    }
+
+    log();
+    log("【進行方向値別集計】");
+
+    for (const [key, count] of arrowCounts) {
+        log("arrow=" + key + ": " + count + "台");
+    }
+
+    log();
+    log("【運行経路ID別集計】");
+
+    for (const [key, count] of lineCounts) {
+        log("line_id=" + key + ": " + count + "台");
+    }
+
+    log();
+    log("【車両フィールド一覧】");
+    fieldSummary(trains);
+
+    log();
+    log("【全車両一覧】");
+
+    for (const train of trains) {
+        log(JSON.stringify({
+            train_no: train.train_no,
+            course: train.course,
+            line_id: train.line_id,
+            place_id: train.place_id,
+            arrow: train.group_arrow,
+            station_no: train.station_no,
+            former: train.station_name_former,
+            latter: train.station_name_latter,
+            destination: train.destination_name_ja,
+            low_floor: train.low_floor_flg,
+            estimate_count:
+                Array.isArray(train.arriving_estimate)
+                ? train.arriving_estimate.length
+                : null
+        }));
+    }
+
+    log();
+    log("【車両詳細サンプル：最大3台】");
+
+    for (const train of trains.slice(0, 3)) {
+        log(JSON.stringify(train, null, 2));
+    }
+
+    log();
+    log("【車両データ検証】");
+    log("エラー件数: " + errors.length);
+    log("警告件数: " + warnings.length);
+
+    for (const error of errors) {
+        log("エラー: " + error);
+    }
+
+    for (const warning of warnings) {
+        log("警告: " + warning);
+    }
+
+    if (trains.length === 0) {
+        log("運行車両なし：空データとして処理");
+    }
+
+    if (errors.length > 0) {
+        throw new Error(
+            "車両データ構造異常 " +
+            errors.length + "件"
+        );
+    }
 }
 
 function analyzeMessage(data) {
+    log();
+    log("【運行メッセージ】");
 
-    addLog("");
-    addLog("【運行メッセージ】");
-
-    if (
-        data === null ||
-        typeof data !== "object" ||
-        Array.isArray(data)
-    ) {
+    if (!isObject(data)) {
         throw new Error(
-            "message のデータ形式が不正です"
+            "message がオブジェクトではありません"
         );
     }
 
-    printJson(data);
+    log(JSON.stringify(data, null, 2));
+
+    if (typeof data.message !== "string") {
+        throw new Error("message項目の形式異常");
+    }
+
+    if (typeof data.alert_level !== "number") {
+        throw new Error("alert_level項目の形式異常");
+    }
+
+    if (typeof data.popup_flg !== "boolean") {
+        throw new Error("popup_flg項目の形式異常");
+    }
+
+    if (typeof data.not_operation_flg !== "boolean") {
+        throw new Error(
+            "not_operation_flg項目の形式異常"
+        );
+    }
 }
 
 function analyzeMaster(data) {
-
-    addLog("");
-    addLog("【停留場マスター】");
+    log();
+    log("【停留場マスター】");
 
     if (
-        data === null ||
-        typeof data !== "object" ||
+        !isObject(data) ||
         !Array.isArray(data.stations)
     ) {
         throw new Error(
@@ -382,194 +571,295 @@ function analyzeMaster(data) {
         );
     }
 
-    analyzeArray(data.stations, "停留場");
+    const stations = data.stations;
+    const errors = [];
+    const seen = new Set();
+    const missingNames = [];
 
-    addLog("");
-    addLog("全停留場データ:");
+    let matchedNames = 0;
 
-    for (const station of data.stations) {
-        addLog(JSON.stringify(station));
+    log("停留場件数: " + stations.length);
+
+    if (stations.length === 0) {
+        errors.push("停留場マスターが空です");
+    }
+
+    log();
+    log("【フィールド一覧】");
+    fieldSummary(stations);
+
+    log();
+    log("【停留場番号・名称・座標照合】");
+
+    for (const station of stations) {
+        if (!isObject(station)) {
+            errors.push("停留場データ形式異常");
+            continue;
+        }
+
+        if (
+            station.station_no === undefined ||
+            station.station_no === null ||
+            String(station.station_no).trim() === ""
+        ) {
+            errors.push("停留場番号なし");
+            continue;
+        }
+
+        const no = String(station.station_no);
+
+        if (seen.has(no)) {
+            errors.push("停留場番号重複: " + no);
+        }
+
+        seen.add(no);
+
+        if (
+            !Number.isFinite(station.latitude) ||
+            station.latitude < -90 ||
+            station.latitude > 90 ||
+            !Number.isFinite(station.longtitude) ||
+            station.longtitude < -180 ||
+            station.longtitude > 180
+        ) {
+            errors.push("座標形式異常: " + no);
+        }
+
+        const name = stationNames.get(no);
+
+        if (name) {
+            matchedNames++;
+        } else {
+            missingNames.push(no);
+        }
+
+        log(
+            no + " | " +
+            (name || "名称未取得") +
+            " | 緯度: " + station.latitude +
+            " | 経度: " + station.longtitude
+        );
+    }
+
+    log();
+    log("【停留場照合結果】");
+    log(
+        "名称照合成功: " +
+        matchedNames + "/" + stations.length
+    );
+
+    log("名称未取得: " + missingNames.length + "件");
+
+    for (const no of missingNames) {
+        log("名称未取得停留場番号: " + no);
+    }
+
+    log(
+        "停留場名称不一致: " +
+        stationConflicts.length + "件"
+    );
+
+    for (const conflict of stationConflicts) {
+        log("名称不一致: " + conflict);
+    }
+
+    const unknownNumbers = [];
+
+    for (const no of stationNames.keys()) {
+        if (!seen.has(no)) {
+            unknownNumbers.push(no);
+        }
+    }
+
+    log(
+        "マスター未登録の到着予想停留場番号: " +
+        unknownNumbers.length + "件"
+    );
+
+    for (const no of unknownNumbers) {
+        log("マスター未登録: " + no);
+    }
+
+    log();
+    log("【全停留場データ】");
+
+    for (const station of stations) {
+        log(JSON.stringify(station));
+    }
+
+    log();
+    log("停留場構造エラー: " + errors.length + "件");
+
+    for (const error of errors) {
+        log("エラー: " + error);
+    }
+
+    if (missingNames.length > 0) {
+        log(
+            "注意: 運行車両の経路によっては、" +
+            "全停留場の名称を取得できない場合があります。"
+        );
+    }
+
+    if (errors.length > 0) {
+        throw new Error(
+            "停留場マスター構造異常 " +
+            errors.length + "件"
+        );
     }
 }
 
 async function runAnalysis() {
-
-    if (running) {
-        return;
-    }
+    if (running) return;
 
     running = true;
+
     startButton.disabled = true;
+    copyButton.disabled = true;
     saveButton.disabled = true;
 
-    allData = {};
+    logLines = [];
+    allTrains = [];
+    stationNames = new Map();
+    stationConflicts = [];
 
-    logElement.textContent = "";
-    summary.textContent = "解析実行中";
-    summary.style.color = "#222";
+    savedData = {
+        captured_at: new Date().toISOString(),
+        origin: location.origin,
+        data: {}
+    };
 
-    let success = 0;
+    let successCount = 0;
+
+    setStatus("解析実行中");
+
+    log("APIデータ詳細解析開始");
+    log("解析プログラム: Version 1.1");
+
+    log(
+        "実行日時: " +
+        new Date().toLocaleString("ja-JP", {
+            timeZone: "Asia/Tokyo"
+        })
+    );
+
+    log("実行元: " + location.origin);
 
     try {
-
-        addLog("APIデータ詳細解析開始");
-
-        addLog(
-            "実行日時: " +
-            new Date().toLocaleString(
-                "ja-JP",
-                {
-                    timeZone: "Asia/Tokyo",
-                    hour12: false
-                }
-            )
-        );
-
-        addLog("実行元: " + location.origin);
-
-        for (const endpoint of ENDPOINTS) {
-
-            addLog("");
-            addLog(
-                "================================"
-            );
-            addLog("API: " + endpoint);
-            addLog(
-                "================================"
-            );
+        for (const name of API_NAMES) {
+            log();
+            log("================================");
+            log("API: " + name);
+            log("================================");
 
             try {
+                const data = await fetchApi(name);
 
-                const data = await fetchApi(endpoint);
+                savedData.data[name] = data;
 
-                allData[endpoint] = data;
-
-                if (endpoint === "location_data") {
+                if (name === "location_data") {
                     analyzeLocation(data);
-                } else if (endpoint === "message") {
+                } else if (name === "message") {
                     analyzeMessage(data);
-                } else if (endpoint === "master") {
+                } else if (name === "master") {
                     analyzeMaster(data);
                 }
 
-                success++;
-                addLog("");
-                addLog("解析判定: OK");
+                successCount++;
+
+                log();
+                log("解析判定: OK");
 
             } catch (error) {
-
-                addLog("");
-                addLog(
-                    "エラー: " +
-                    (
-                        error.name === "AbortError"
-                            ? "タイムアウト"
-                            : error.message
-                    )
-                );
-
-                addLog("解析判定: NG");
+                log();
+                log("エラー: " + error.message);
+                log("解析判定: NG");
             }
         }
 
-        addLog("");
-        addLog(
-            "================================"
-        );
-        addLog("APIデータ詳細解析終了");
+        log();
+        log("================================");
+        log("APIデータ詳細解析終了");
+        log("成功: " + successCount + " / 3");
 
-        addLog(
-            "成功: " +
-            success +
-            " / " +
-            ENDPOINTS.length
-        );
-
-        if (success === ENDPOINTS.length) {
-
-            summary.textContent = "全3項目正常";
-            summary.style.color = "#087b30";
-            addLog("総合判定: 正常");
-
+        if (successCount === API_NAMES.length) {
+            log("総合判定: 正常");
+            setStatus("全3項目正常", "ok");
         } else {
-
-            summary.textContent = "解析異常あり";
-            summary.style.color = "#b00020";
-            addLog("総合判定: 要調査");
+            log("総合判定: 要調査");
+            setStatus("解析異常あり", "ng");
         }
 
     } finally {
-
         running = false;
         startButton.disabled = false;
+        copyButton.disabled = false;
 
         saveButton.disabled =
-            Object.keys(allData).length === 0;
+            Object.keys(savedData.data).length === 0;
     }
 }
 
-startButton.addEventListener(
-    "click",
-    runAnalysis
-);
+startButton.addEventListener("click", runAnalysis);
 
-copyButton.addEventListener(
-    "click",
-    async () => {
+copyButton.addEventListener("click", async () => {
+    const text = logLines.join("\n");
+
+    try {
+        await navigator.clipboard.writeText(text);
+        alert("解析結果をコピーしました。");
+
+    } catch (error) {
+        const area = document.createElement("textarea");
+
+        area.value = text;
+        document.body.appendChild(area);
+        area.select();
+
+        let copied = false;
 
         try {
+            copied = document.execCommand("copy");
+        } catch (_) {
+            copied = false;
+        }
 
-            await navigator.clipboard.writeText(
-                logElement.textContent
-            );
+        area.remove();
 
+        if (copied) {
             alert("解析結果をコピーしました。");
-
-        } catch (error) {
-
+        } else {
             alert(
                 "コピーできませんでした。" +
-                "解析結果を手動でコピーしてください。"
+                "解析結果を手動で選択してください。"
             );
         }
     }
-);
+});
 
-saveButton.addEventListener(
-    "click",
-    () => {
+saveButton.addEventListener("click", () => {
+    if (!savedData) return;
 
-        const output = {
-            captured_at: new Date().toISOString(),
-            origin: location.origin,
-            data: allData
-        };
+    const blob = new Blob(
+        [JSON.stringify(savedData, null, 2)],
+        { type: "application/json;charset=utf-8" }
+    );
 
-        const blob = new Blob(
-            [JSON.stringify(output, null, 2)],
-            {
-                type: "application/json;charset=utf-8"
-            }
-        );
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
 
-        const url = URL.createObjectURL(blob);
+    link.href = url;
+    link.download = "mobile-signage-api-data.json";
 
-        const link = document.createElement("a");
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
 
-        link.href = url;
-        link.download = "mobile-signage-api-data.json";
-
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-
-        setTimeout(
-            () => URL.revokeObjectURL(url),
-            1000
-        );
-    }
-);
-
+    setTimeout(
+        () => URL.revokeObjectURL(url),
+        1000
+    );
+});
 </script>
 </body>
 </html>
