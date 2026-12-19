@@ -5,17 +5,18 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark">
 <title>モバイルサイネージ</title>
-<link rel="stylesheet" href="signage-display.css?v=0.1.6">
+<link rel="stylesheet" href="signage-display.css?v=0.1.7">
 <script defer src="signage-core.js"></script>
-<script defer src="signage-sound.js?v=0.1.6"></script>
-<script defer src="signage-motion.js?v=0.1.6"></script>
-<script defer src="signage-display.js?v=0.1.6"></script>
+<script defer src="signage-sound.js?v=0.1.7"></script>
+<script defer src="signage-motion.js?v=0.1.7"></script>
+<script defer src="signage-location.js?v=0.1.7"></script>
+<script defer src="signage-display.js?v=0.1.7"></script>
 </head>
 <body>
 <main class="app">
   <header class="app-heading">
     <h1>モバイルサイネージ</h1>
-    <div class="app-heading-actions"><span class="test-label">試験環境</span><button id="add-panel-main" type="button" class="panel-button" aria-label="パネルを追加">＋</button></div>
+    <div class="app-heading-actions"><span class="test-label">試験環境 v0.1.7</span><button id="add-panel-main" type="button" class="panel-button" aria-label="パネルを追加">＋</button></div>
   </header>
   <div id="panels" class="panels layout-auto" aria-label="停留場別接近情報"></div>
   <template id="panel-template">
@@ -37,6 +38,7 @@
     </section>
   </template>
   <p id="status" class="data-status" role="status" aria-live="polite">接続中…</p>
+  <p id="location-status" class="data-status" role="status" aria-live="polite" hidden></p>
 </main>
 
 <dialog id="settings-dialog" class="dialog" aria-labelledby="settings-title">
@@ -53,6 +55,13 @@
       <button type="button" id="add-panel" class="secondary add-pause">＋ パネルを追加</button>
       <p class="help">1～4パネル。同じ停留場の重複登録はできません。市役所（統合）と従来の市役所は個別に設定できます。</p>
       <p id="settings-error" class="error" role="alert"></p>
+      <h4 class="section-label">位置情報設定（パネル１）</h4>
+      <label class="check"><input type="checkbox" id="nearest-auto">最寄り停留場を自動設定</label>
+      <label class="field-label" for="location-minutes">位置情報取得間隔</label>
+      <select id="location-minutes" class="field-select"><option value="1">1分</option><option value="3">3分</option><option value="5">5分</option><option value="10" selected>10分</option><option value="15">15分</option></select>
+      <label class="check"><input type="checkbox" id="nearest-manual">パネル１の手動更新時に最寄り停留場を設定</label>
+      <label class="check"><input type="checkbox" id="merge-cityhall" checked>市役所停留場は統合表示にする</label>
+      <p class="help">位置情報はパネル１だけに反映します。取得精度100m以内かつ候補を十分に区別できる場合のみ変更します。他パネルとの重複時や取得失敗時は現在の停留場を維持します。更新停止時間帯・ページ非表示中は自動取得を停止します。</p>
     </section>
     <section class="settings-section">
       <h3>ボタン操作音</h3>

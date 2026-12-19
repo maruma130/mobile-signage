@@ -1,10 +1,11 @@
 /* 基本表示＋自動更新・設定保存試験。判定処理は既存 signage-core.js に委譲。 */
 (function(root,factory){
   const C=typeof module==='object'&&module.exports?require('./signage-core.js'):root.SignageCore;
-  const api=factory(C);
+  const L=typeof module==='object'&&module.exports?require('./signage-location.js'):root.SignageLocation;
+  const api=factory(C,L);
   if(typeof module==='object'&&module.exports)module.exports=api;
   else {root.SignageDisplay=api;api.init(root.document);}
-})(typeof globalThis!=='undefined'?globalThis:this,function(C){
+})(typeof globalThis!=='undefined'?globalThis:this,function(C,L){
 'use strict';
 const BASE='https://www.naga-den-spmap.com/api/';
 const TTL=600000;
@@ -50,6 +51,8 @@ function validateSettings(s){
   if(s.flapSpeed!==undefined&&(!Number.isInteger(s.flapSpeed)||s.flapSpeed<3||s.flapSpeed>10))throw Error('フラップ速度は3～10回／秒で指定してください。');
   for(const k of ['effects','autoSound','buttonSound'])if(s[k]!==undefined&&typeof s[k]!=='boolean')throw Error('効果音設定が不正です。');
   if(s.volume!==undefined&&(!Number.isInteger(s.volume)||s.volume<0||s.volume>100||s.volume%10!==0))throw Error('効果音量は0～100の10刻みで指定してください。');
+  for(const k of ['nearestAuto','nearestManual','mergeCityHall'])if(s[k]!==undefined&&typeof s[k]!=='boolean')throw Error('位置情報設定が不正です。');
+  if(s.locationMinutes!==undefined&&![1,3,5,10,15].includes(s.locationMinutes))throw Error('位置情報取得間隔が不正です。');
   return s;
 }
 function validateWindows(windows){
@@ -86,7 +89,7 @@ function loadSettings(storage){
     if(parsed.layout!==undefined)settings.layout=parsed.layout;
     if(parsed.animation!==undefined)settings.animation=parsed.animation;
     if(parsed.flapSpeed!==undefined)settings.flapSpeed=parsed.flapSpeed;
-    for(const k of ['effects','autoSound','buttonSound','volume'])if(parsed[k]!==undefined)settings[k]=parsed[k];
+    for(const k of ['effects','autoSound','buttonSound','volume','nearestAuto','nearestManual','mergeCityHall','locationMinutes'])if(parsed[k]!==undefined)settings[k]=parsed[k];
     return {settings:validateSettings(settings),warning:''};
   }catch{return {settings:defaults(),warning:'保存済み設定を読み込めなかったため初期設定を使用します。'};}
 }
@@ -147,14 +150,14 @@ function createUpdateLoop({request,onState=()=>{},clock=Date.now,setTimer=setTim
     if(autoAllowed()&&!active){deadline=clock()+config.interval*1000;pulse();}
     else emit();
   }
-  function start(manual,userAction=false){
+  function start(manual,userAction=false,locationAction=userAction){
     if(syncPause())emit();
     if(!eligible()||(!manual&&!autoAllowed()))return false;
     if(active)return false;
     clear();
     if(manual)config.snapshot=false;
     const token=new AbortController();active=token;activeManual=manual;emit();
-    Promise.resolve().then(()=>{if(!token.signal.aborted)return request(token.signal,{manual,paused,userAction});}).catch(()=>{}).finally(()=>{
+    Promise.resolve().then(()=>{if(!token.signal.aborted)return request(token.signal,{manual,paused,userAction,locationAction});}).catch(()=>{}).finally(()=>{
       if(active!==token)return;
       active=null;activeManual=false;
       if(disposed)return;
@@ -244,7 +247,7 @@ function init(doc){
   const storage={getItem:k=>win.localStorage.getItem(k),setItem:(k,v)=>win.localStorage.setItem(k,v)};
   const saved=loadSettings(storage);
   let settings=saved.settings,storageWarning=saved.warning,source=null,failure='',pending=null,expiryTimer=null,selectingFile=false;
-  let loop, motions=[], forceMotion=false, interacted=false;
+  let loop, motions=[], forceMotion=false, interacted=false, locator=null;
   const sound=win.SignageSound?.createEngine({
     audioContext:()=>{const Ac=win.AudioContext||win.webkitAudioContext;return Ac?new Ac():null;},
     fetcher:file=>win.fetch(file,{cache:'force-cache',credentials:'same-origin'}),
@@ -257,6 +260,34 @@ function init(doc){
   doc.addEventListener('keydown',unlockAudio,{capture:true});
   configureSound();
   const online=()=>win.navigator.onLine!==false;
+  function locationStatus(r){
+    const node=$('location-status');if(!node)return;
+    node.hidden=!(settings.nearestAuto||settings.nearestManual);
+    const a=Number.isFinite(r.accuracy)?'（精度 約'+Math.round(r.accuracy)+'m）':'';
+    const phrases={fetching:'取得中…',invalid:'位置情報が不正のため現在の停留場を維持',accuracy:'精度不足のため現在の停留場を維持',master:'停留場マスター不足のため現在の停留場を維持',ambiguous:'候補を十分に区別できないため現在の停留場を維持',duplicate:'他パネルと重複するため現在の停留場を維持',same:'最寄り停留場は変更なし',switch:'パネル１を '+(r.candidate?.name??'最寄り停留場')+' に変更',failure:(r.message??'取得失敗')+'（現在の停留場を維持）',idle:'待機中',paused:'自動取得休止中'};
+    node.textContent='位置情報：'+(phrases[r.reason]??'待機中')+a;
+  }
+  function syncLocation(reset=false){
+    const enabled=!!locator&&!doc.hidden&&loop?.state().visible!==false&&online()&&source?.mode==='live'&&!$('settings-dialog').open;
+    if(!locator){if(settings.nearestAuto||settings.nearestManual)locationStatus({reason:'failure',message:'位置情報プログラム未読込'});return;}
+    locator.configure({auto:enabled&&!!settings.nearestAuto&&!loop?.state().paused,manual:enabled&&!!settings.nearestManual,minutes:settings.locationMinutes??10},{reset});
+    if(!settings.nearestAuto&&!settings.nearestManual)$('location-status').hidden=true;
+    else if(!enabled||settings.nearestAuto&&loop?.state().paused&&!settings.nearestManual)locationStatus({reason:'paused'});
+    else if(reset||!$('location-status').textContent||$('location-status').hidden||$('location-status').textContent.includes('休止中'))locationStatus({reason:'idle'});
+  }
+  if(L)locator=L.createTracker({
+    getPosition:signal=>L.requestPosition(win.navigator.geolocation,signal),
+    onStatus:locationStatus,
+    onPosition:(pos,cause)=>{
+      const r=L.choose(C.stopList(source?.data?.master),pos,getPanels(settings),settings.mergeCityHall??true);
+      locationStatus(r);
+      if(r.reason!=='switch')return;
+      const panels=getPanels(settings).map(clonePanel);panels[0].stop=r.stop;
+      settings=validateSettings({...settings,...clonePanel(panels[0]),panels});
+      storageWarning=saveSettings(storage,settings);
+      render(cause);
+    }
+  });
   function updateState(state){
     const text=state.snapshot?'再現中':!state.online?'通信なし':!state.visible?'休止中':state.busy?'更新中':state.paused?'休止中':!state.auto?'停止中':state.seconds===null?'':state.seconds+'秒';
     for(const x of doc.querySelectorAll('[data-panel-role=countdown]'))x.textContent=text;
@@ -303,7 +334,7 @@ function init(doc){
       panelRoot.replaceChildren();
       list.forEach((_,i)=>{
         const panel=$('panel-template').content.firstElementChild.cloneNode(true);
-        panel.querySelector('[data-panel-role=refresh]').onclick=()=>{sound?.beep();loop.start(true,true);};
+        panel.querySelector('[data-panel-role=refresh]').onclick=()=>{sound?.beep();loop.start(true,true,i===0&&!!settings.nearestManual);};
         panel.querySelector('[data-panel-role=settings]').onclick=()=>{sound?.beep();openSettings(i);};
         panel.querySelector('[data-panel-role=details]').onclick=()=>$('message-dialog').showModal();
         panelRoot.append(panel);
@@ -339,18 +370,19 @@ function init(doc){
     else if(failure)status=failure+(m.usable?' 最終取得情報を表示しています。':'');
     else if(source){status='API情報時刻 '+m.sourceTime+(source.warnings?.length?' ｜ '+source.warnings.join('・'):'');}
     $('status').textContent=[status,storageWarning,(settings.animation??true)&&!win.SignageMotion?'演出プログラムが読み込めません':''].filter(Boolean).join(' ｜ ');$('status').className='data-status '+(problem||m.state==='stale'?'error':m.paused||m.snapshot||storageWarning?'warning':'');
+    syncLocation();
     clearTimeout(expiryTimer);
     if(source?.mode==='live'&&m.usable){const end=Math.min(source.at,Date.parse(source.data.location_data.time))+TTL+1;expiryTimer=setTimeout(render,Math.max(1,end-Date.now()));}
   }
   async function refresh(signal,info={}){
     if(signal.aborted)return;
     failure='';if(source?.mode==='snapshot')source=null;render();
-    let cause='silent';
+    let cause='silent',located=false;
     try{
       const next=await fetchData(source?.mode==='live'?source:null,win.fetch.bind(win),Date.now,signal);
-      if(!signal.aborted){source=next;cause=info.userAction?'manual':info.manual?'silent':'auto';}
+      if(!signal.aborted){source=next;cause=info.userAction?'manual':info.manual?'silent':'auto';located=!!info.locationAction;}
     }catch(e){if(!signal.aborted)failure=e.message;}
-    finally{render(cause);}
+    finally{render(cause);if(located&&settings.nearestManual)locator?.manual();}
   }
   let draftWindows=[];
   function drawWindows(){
@@ -415,17 +447,25 @@ function init(doc){
     draftWindows=settings.windows.map(w=>({...w}));drawWindows();
     $('animation').checked=settings.animation??true;$('flap-speed').value=String(settings.flapSpeed??7);
     $('effects').checked=settings.effects??true;$('auto-sound').checked=settings.autoSound??false;$('sound-volume').value=String(settings.volume??30);$('button-sound').checked=settings.buttonSound??true;updateMotionForm();
+    $('nearest-auto').checked=settings.nearestAuto??false;$('nearest-manual').checked=settings.nearestManual??false;
+    $('location-minutes').value=String(settings.locationMinutes??10);$('merge-cityhall').checked=settings.mergeCityHall??true;updateLocationForm();
     $('settings-error').textContent='';$('snapshot-error').textContent='';$('snapshot').value='';pending=null;
   }
   function openSettings(selected=-1,add=false){
     setForm(selected);
     if(add&&draftPanels.length<4){draftPanels=addPanel(draftPanels);selected=draftPanels.length-1;drawEditors(selected);}
-    $('settings-dialog').showModal();
+    $('settings-dialog').showModal();syncLocation();
     if(selected>=0&&$('panel-editors').children[selected])$('panel-editors').children[selected].scrollIntoView({block:'nearest'});
   }
   $('add-panel-main').onclick=()=>openSettings(-1,true);
   $('add-panel').onclick=()=>{if(draftPanels.length<4){draftPanels=addPanel(draftPanels);drawEditors(draftPanels.length-1);}};
   for(const b of doc.querySelectorAll('[data-close]'))b.onclick=()=>{if(b.dataset.close==='settings-dialog'&&selectingFile)return;$(b.dataset.close).close();};
+  function updateLocationForm(){
+    $('location-minutes').disabled=!$('nearest-auto').checked;
+    $('merge-cityhall').disabled=!$('nearest-auto').checked&&!$('nearest-manual').checked;
+  }
+  $('nearest-auto').onchange=updateLocationForm;$('nearest-manual').onchange=updateLocationForm;
+  $('settings-dialog').addEventListener('close',()=>syncLocation());
   $('auto-refresh').onchange=()=>{$('interval').disabled=!$('auto-refresh').checked;};
   function updateMotionForm(){
     const enabled=$('animation').checked,effects=enabled&&$('effects').checked;
@@ -447,12 +487,12 @@ function init(doc){
       const auto=$('auto-refresh').checked, entered=Number($('interval').value);
       const interval=!auto&&(!Number.isInteger(entered)||entered<10||entered>999)?settings.interval:entered;
       const panels=draftPanels.map(clonePanel);validatePanels(panels);
-      const s=validateSettings({...clonePanel(panels[0]),panels,layout:$('layout').value,auto,interval,windows:draftWindows.map(w=>({...w})),animation:$('animation').checked,flapSpeed:Number($('flap-speed').value),effects:$('effects').checked,autoSound:$('auto-sound').checked,volume:Number($('sound-volume').value),buttonSound:$('button-sound').checked});
+      const s=validateSettings({...clonePanel(panels[0]),panels,layout:$('layout').value,auto,interval,windows:draftWindows.map(w=>({...w})),animation:$('animation').checked,flapSpeed:Number($('flap-speed').value),effects:$('effects').checked,autoSound:$('auto-sound').checked,volume:Number($('sound-volume').value),buttonSound:$('button-sound').checked,nearestAuto:$('nearest-auto').checked,nearestManual:$('nearest-manual').checked,locationMinutes:Number($('location-minutes').value),mergeCityHall:$('merge-cityhall').checked});
       if(pending&&isBusy())throw Error('実データの取得が終わってから決定してください。');
       settings=s;storageWarning=saveSettings(storage,settings);configureSound();
       if(pending){source=pending;failure='';pending=null;}
       loop.configure({auto:settings.auto,interval:settings.interval,snapshot:source?.mode==='snapshot',windows:settings.windows},{resume:true});
-      $('settings-dialog').close();forceMotion=settings.animation;render('settings');
+      $('settings-dialog').close();syncLocation(true);forceMotion=settings.animation;render('settings');
     }catch(err){$('settings-error').textContent=err.message;$('settings-error').scrollIntoView({block:'nearest'});}
   };
   let previousBusy=false,previousPaused=false;
@@ -467,7 +507,7 @@ function init(doc){
   doc.addEventListener('visibilitychange',()=>{if(doc.hidden)sound?.hide();else if(interacted)sound?.unlock();loop.configure({visible:!doc.hidden},{resume:true});render();});
   win.addEventListener('offline',()=>{loop.configure({online:false});render();});
   win.addEventListener('online',()=>{loop.configure({online:true},{resume:true});render();});
-  win.addEventListener('pagehide',()=>{sound?.hide();loop.configure({visible:false});motions.forEach(m=>m?.dispose());motions=[];});
+  win.addEventListener('pagehide',()=>{locator?.configure({auto:false,manual:false});sound?.hide();loop.configure({visible:false});motions.forEach(m=>m?.dispose());motions=[];});
   win.addEventListener('pageshow',e=>{if(e.persisted){if(interacted&&!doc.hidden)sound?.unlock();loop.configure({visible:!doc.hidden,online:online()},{resume:true});render();}});
   render();
   if(!doc.hidden&&online()&&!loop.state().paused)loop.start(true);
