@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark">
 <title>モバイルサイネージ</title>
-<link rel="stylesheet" href="signage-display.css">
+<link rel="stylesheet" href="signage-display.css?v=0.1.2">
 <script defer src="signage-core.js"></script>
-<script defer src="signage-display.js"></script>
+<script defer src="signage-display.js?v=0.1.2"></script>
 </head>
 <body>
 <main class="app">
@@ -20,6 +20,7 @@
       <h2 id="stop-title">長崎駅前</h2>
       <div class="controls">
         <button type="button" id="refresh" class="panel-button">更新 <span aria-hidden="true">↻</span></button>
+        <span id="countdown" class="countdown" aria-label="次回更新までの時間"></span>
         <button type="button" id="settings" class="panel-button">設定 <span aria-hidden="true">≡</span></button>
       </div>
       <div class="updated"><span id="updated">--:--</span><span class="updated-label">更新</span></div>
@@ -40,6 +41,13 @@
       <h3>停留場設定</h3>
       <label class="field-label" for="stop">表示停留場手動設定</label>
       <select id="stop"></select>
+    </section>
+    <section class="settings-section">
+      <h3>接近情報の更新設定</h3>
+      <label class="check"><input type="checkbox" id="auto-refresh" checked>自動更新する</label>
+      <label class="field-label" for="interval">更新間隔（秒）</label>
+      <input type="number" id="interval" min="10" max="999" step="1" inputmode="numeric" value="30">
+      <p class="help">10～999秒（初期値30秒）。自動更新OFFでも更新ボタンで取得できます。ページが非表示の間、自動更新は休止します。</p>
     </section>
     <section class="settings-section">
       <h3>表示内容の設定</h3>

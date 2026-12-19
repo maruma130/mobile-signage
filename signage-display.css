@@ -71,3 +71,10 @@ legend{font-weight:700;font-size:14px;margin:0 0 5px}
 .message-full{white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:350px){.panel-top{gap:5px}.panel-button{padding-inline:4px}.controls{gap:4px}.app{padding-inline:6px}.panel{padding:6px}}
 @media(min-width:760px){.app{padding-top:28px}.panel-top{margin-bottom:4px}.direction+.direction{margin-top:22px}.train{gap:7px;padding-bottom:10px}}
+
+/* 自動更新の残り秒数は更新ボタンのすぐ右。 */
+.controls{align-items:center;gap:clamp(4px,1.2cqi,11px)}
+.countdown{font-size:clamp(10px,2.95cqi,16px);color:#cfd4dc;font-variant-numeric:tabular-nums;white-space:nowrap;min-width:2.3em;text-align:center}
+#interval{display:block;width:112px;min-height:42px;border:1px solid #aab0b9;border-radius:5px;background:white;color:#18212a;padding:7px}
+#interval:disabled{background:#e4e7eb;color:#757c84}
+@media(max-width:350px){.controls{gap:3px}.countdown{font-size:10px;min-width:2em}.panel-button{padding-inline:3px}.updated{font-size:11px}}
