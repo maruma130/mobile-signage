@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>モバイルサイネージ｜車両判定試験</title>
+<style>
+:root{color-scheme:light;--ink:#18212b;--muted:#5c6874;--line:#d7dce1;--accent:#155b80}
+*{box-sizing:border-box} body{margin:0;background:#f5f7f8;color:var(--ink);font:15px/1.65 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{max-width:850px;margin:auto;padding:18px 14px 40px} h1{font-size:23px;line-height:1.35;margin:5px 0 2px} h2{font-size:17px;margin:0 0 12px}
+small,.hint{font-size:13px;color:var(--muted)} .section{background:white;border:1px solid var(--line);border-radius:10px;padding:16px;margin-top:14px}
+.actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center} button,select,input{font:inherit}button{min-height:42px;padding:7px 13px;border:1px solid #9eaab4;border-radius:6px;background:white;color:var(--ink);cursor:pointer}
+button.primary{background:var(--accent);color:white;border-color:var(--accent)}button:disabled{opacity:.55;cursor:wait}select{width:100%;min-height:44px;border:1px solid #9eaab4;border-radius:5px;background:white;padding:6px;margin:4px 0 10px}
+fieldset{border:0;padding:0;margin:6px 0 12px;display:flex;flex-wrap:wrap;gap:6px 12px}legend{font-weight:600;margin-bottom:5px}label.opt{display:flex;align-items:center;gap:5px;min-height:32px;white-space:nowrap}input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent)}
+.status{margin:10px 0 0;font-weight:600;white-space:pre-wrap;overflow-wrap:anywhere}.ok{color:#17633a}.ng{color:#a32027}.warn{color:#855600}
+.board{background:#0b0b0b;color:#f8f8f8;padding:12px;border-radius:8px;margin-top:12px;font-variant-numeric:tabular-nums}
+.board h3{font-size:14px;color:#e0e0e0;margin:10px 0 4px}.board h3:first-child{margin-top:0}
+.board table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:14px}.board th{color:#bbb;text-align:left;font-size:11px;font-weight:400}.board td,.board th{padding:5px 3px;border-bottom:1px solid #353535;overflow-wrap:anywhere}.board th:first-child{width:54px}.board th:nth-child(2){width:58px}.board th:nth-child(4){width:26%}
+.dest{display:inline-block;background:white;color:#111;padding:2px 5px;border-radius:2px}.route{font-weight:700;padding:0 4px;margin-right:4px;border-radius:2px;display:inline-block;min-width:17px;text-align:center}.c1{background:#1565c0;color:white}.c2{background:white;color:#333;border:1px solid #aaa}.c3{background:#d32f2f;color:white}.c4{background:#fbc02d;color:#333}.c5{background:#16843d;color:white}.meta{font-size:13px;color:var(--muted);margin:6px 0;overflow-wrap:anywhere}
+pre{background:#111820;color:#dce4e9;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:6px;padding:12px;font:12px/1.6 ui-monospace,monospace;max-height:420px;overflow:auto;margin-bottom:0}
+#file{max-width:100%;font-size:13px}
+</style>
+</head>
+<body><main>
+<header><small>試験環境</small><h1>モバイルサイネージ</h1><div>基本データ・車両判定試験 <span class="hint">v0.1.0</span></div></header>
+<section class="section">
+<h2>試験実行</h2>
+<div class="actions"><button id="auto" class="primary">自動試験を実行</button><button id="live">実データ取得・判定</button></div>
+<p class="hint">自動試験は通信を使用しません。実データ取得はボタンを押した時のみ3つのAPIへ接続します。</p>
+<label for="file">保存済みAPIデータで試験（任意）</label><br><input id="file" type="file" accept=".json,application/json">
+<div id="status" class="status" role="status" aria-live="polite">試験待機中</div>
+</section>
+<section class="section">
+<h2>判定結果の確認</h2>
+<label for="stop">表示停留場</label><select id="stop"></select>
+<fieldset><legend>表示方向</legend><label class="opt"><input type="checkbox" name="dir" value="upper" checked>上段</label><label class="opt"><input type="checkbox" name="dir" value="lower" checked>下段</label></fieldset>
+<fieldset><legend>系統フィルター</legend>
+<label class="opt"><input type="checkbox" name="course" value="1" checked>1</label><label class="opt"><input type="checkbox" name="course" value="2" checked>2</label><label class="opt"><input type="checkbox" name="course" value="3" checked>3</label><label class="opt"><input type="checkbox" name="course" value="4" checked>4</label><label class="opt"><input type="checkbox" name="course" value="5" checked>5</label><label class="opt"><input type="checkbox" name="course" value="0" checked>系統番号なし</label>
+</fieldset>
+<div id="filterError" class="ng" role="alert"></div>
+<div id="metadata" class="meta">実データ取得または保存データ選択後に表示します。</div>
+<div id="board" class="board" hidden></div>
+<div id="service" class="meta"></div>
+</section>
+<section class="section"><h2>試験ログ</h2><div class="actions"><button id="copy">ログをコピー</button><button id="save">ログを保存</button><span id="notice" class="hint" role="status"></span></div><pre id="log" tabindex="0">試験ボタンを押してください。</pre></section>
+</main>
+<script src="signage-core.js"></script><script src="signage-core-tests.js"></script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), core=window.SignageCore;
+let loaded=null, mode='', loadedAt=0, lines=[];
+function add(s){lines.push(String(s));$('log').textContent=lines.join('\n');}
+function begin(s){lines=[];add(s);add('開始日時: '+new Date().toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}));add('プログラム: '+core.VERSION);}
+function status(s,kind=''){$('status').textContent=s;$('status').className='status '+kind;}
+function busy(b){for(const id of ['auto','live','file'])$(id).disabled=b;}
+function choices(name){return [...document.querySelectorAll('input[name="'+name+'"]:checked')].map(e=>e.value);}
+function setStops(master){const old=$('stop').value||'27';$('stop').replaceChildren();for(const s of core.stopList(master)){const o=document.createElement('option');o.value=s.no;o.textContent=s.name;$('stop').append(o);}$('stop').value=old;}
+function elem(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;}
+function render(writeLog=false) {
+  const routes=choices('course').map(Number), directions=choices('dir');
+  if(!routes.length||!directions.length){$('filterError').textContent=!routes.length?'系統を1つ以上選択してください。':'上段・下段を両方OFFにはできません。';return;}
+  $('filterError').textContent='';
+  if(!loaded)return;
+  try{
+    const r=core.build(loaded.data??loaded,$('stop').value,{now:loadedAt,routes,directions});
+    $('metadata').textContent=r.stopName+' ｜ '+mode+' ｜ API情報時刻 '+r.sourceTime+' ｜ 車両 '+r.trainCount+'台'+(r.stale?' ｜ 10分超の古いデータ（参考表示）':'');
+    $('board').replaceChildren();
+    for(const group of r.rows){
+      $('board').append(elem('h3',group.label));
+      const table=elem('table'), head=elem('tr');
+      for(const name of ['車号','時刻','行き先','現在地'])head.append(elem('th',name));
+      const th=elem('thead');th.append(head); table.append(th);
+      const body=elem('tbody');
+      for(let i=0;i<3;i++){
+        const a=group.arrivals[i],tr=elem('tr');
+        if(a){tr.append(elem('td',a.trainNo+'号'),elem('td',a.time));const td=elem('td');const d=elem('span',null,'dest');if(a.course)d.append(elem('span',String(a.course),'route c'+a.course));d.append(document.createTextNode(a.destination+(a.lowFloor?' ♿':'')));td.append(d);tr.append(td,elem('td',a.currentLocation));}
+        else for(let n=0;n<4;n++)tr.append(elem('td',n===2?'—':''));
+        body.append(tr);
+      }
+      table.append(body);$('board').append(table);
+    }
+    if(!r.rows.length)$('board').append(elem('div','選択方向の表示対象がありません'));
+    $('board').hidden=false;$('service').textContent=r.message;
+    if(writeLog){
+      add('');add('【'+r.stopName+'】');
+      for(const g of r.rows){add(g.label+'：'+g.arrivals.length+'台');for(const a of g.arrivals)add('  '+a.trainNo+'号 '+a.time+' '+(a.course||'番号なし')+' '+a.destination+' ／ '+a.currentLocation);}
+      add('判定対象外内訳: '+JSON.stringify(r.rejected));
+      add('古いデータ判定: '+(r.stale?'10分超':'正常'));
+    }
+  }catch(e){$('board').hidden=true;$('metadata').textContent='判定エラー: '+e.message;if(writeLog)add('エラー: '+e.message);throw e;}
+}
+function tests(snap){const result=window.runSignageCoreTests(snap);for(const r of result)add((r.ok?'OK ':'NG ')+r.name+(r.error?' ／ '+r.error:''));const n=result.filter(r=>r.ok).length;add('');add('回帰試験: '+n+' / '+result.length+' 項目正常');return {n,total:result.length,ok:n===result.length};}
+function clearData(){loaded=null;$('board').hidden=true;$('metadata').textContent='実データ未取得';$('service').textContent='';}
+$('auto').onclick=()=>{begin('基本データ・車両判定 自動試験');try{const r=tests();status('自動試験 '+r.n+' / '+r.total+' 項目正常',r.ok?'ok':'ng');add('総合判定: '+(r.ok?'正常':'要調査'));}catch(e){status('試験エラー: '+e.message,'ng');add(e.message);}};
+async function fetchApi(key){
+  const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),10000);
+  try{const res=await fetch('https://www.naga-den-spmap.com/api/'+key,{cache:'no-store',signal:controller.signal,credentials:'omit'});if(!res.ok)throw Error(key+' HTTP '+res.status);const value=await res.json();add(key+': HTTP '+res.status+' / JSON正常');return value;}
+  finally{clearTimeout(timer);}
+}
+function apply(snap,newMode,at){
+  const d=snap.data??snap;
+  const trains=core.validateData(d.location_data);
+  if(!d.master||!Array.isArray(d.master.stations))throw Error('停留場マスター異常');
+  if(!d.message||typeof d.message.message!=='string')throw Error('運行メッセージ異常');
+  // 全停留場を同一スナップショットで検証。APIへ再接続しない。
+  const all=core.stopList(d.master);
+  for(const s of all){const r=core.build(d,s.no,{now:at});if(r.rows.some(g=>g.arrivals.length>3))throw Error('表示台数超過 '+s.name);}
+  loaded=snap;mode=newMode;loadedAt=at;setStops(d.master);
+  add('車両件数: '+trains.length);add('マスター件数: '+d.master.stations.length);add('選択停留場: '+all.length+'件');add('全停留場判定: '+all.length+' / '+all.length+' 正常');
+  add('判定時刻: '+new Date(at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}));
+  render(true);
+}
+$('live').onclick=async()=>{busy(true);clearData();begin('実データ取得・全停留場判定');status('接続中…');
+  try{const keys=['location_data','message','master']; const data={};for(const k of keys)data[k]=await fetchApi(k);const at=Date.now();apply({data},'実データ',at);const stale=at-Date.parse(data.location_data.time)>600000;status(stale?'全40停留場の判定正常（APIデータが10分超前）':'実データ取得・全40停留場判定 正常',stale?'warn':'ok');add('総合判定: '+(stale?'古いデータ・参考表示':'正常'));}
+  catch(e){clearData();add('エラー: '+e.message);add('総合判定: 要調査');status('実データ試験 要調査: '+e.message,'ng');}finally{busy(false);}
+};
+$('file').onchange=async()=>{const f=$('file').files[0];if(!f)return;busy(true);clearData();begin('保存済みAPIデータ試験');try{
+  if(f.size>5*1024*1024)throw Error('ファイルが大きすぎます（上限5MB）');
+  const snap=JSON.parse(await f.text());const at=Date.parse(snap.captured_at??(snap.data??snap).location_data?.time);
+  if(!Number.isFinite(at))throw Error('保存日時が不明です');
+  const r=tests(snap);apply(snap,'保存データ（再現試験）',at);
+  status('保存データ試験 '+r.n+' / '+r.total+' 項目正常',r.ok?'ok':'ng');add('総合判定: '+(r.ok?'正常':'要調査'));
+  }catch(e){clearData();status('保存データ試験 要調査: '+e.message,'ng');add('エラー: '+e.message);}finally{busy(false);$('file').value='';}};
+$('stop').onchange=()=>{try{render(true);}catch(e){status(e.message,'ng');}};
+for(const x of document.querySelectorAll('input[type=checkbox]'))x.onchange=()=>{try{render(true);}catch(e){status(e.message,'ng');}};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('log').textContent);$('notice').textContent='コピーしました。';}catch{$('notice').textContent='コピーできません。ログ保存をご利用ください。';}};
+$('save').onclick=()=>{const u=URL.createObjectURL(new Blob([$('log').textContent],{type:'text/plain;charset=utf-8'}));const a=elem('a');a.href=u;a.download='mobile-signage-core-test.txt';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};
+setStops();
+</script>
+</body></html>
