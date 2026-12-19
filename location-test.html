@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>モバイルサイネージ 位置情報試験</title>
+<script src="signage-core.js"></script>
+<style>
+:root{font:16px/1.5 system-ui,sans-serif;background:#101010;color:#eee;color-scheme:dark}
+body{max-width:760px;margin:24px auto;padding:0 16px}
+h1{font-size:1.4rem}h2{font-size:1.08rem;margin-top:24px}
+button{font:inherit;background:#242424;color:white;border:1px solid #999;border-radius:5px;padding:12px 14px;cursor:pointer;margin:4px 4px 4px 0}
+button:disabled{opacity:.45}pre{padding:14px;border:1px solid #555;border-radius:5px;white-space:pre-wrap;overflow-wrap:anywhere;background:#171717;font-size:.88rem}
+#status{color:#b5e6ff;font-weight:bold}small{color:#ccc}
+</style>
+</head>
+<body>
+<h1>位置情報試験</h1>
+<p>モバイルサイネージからブラウザの位置情報を取得できるか、停留場までの直線距離を測定できるかを確認します。</p>
+<button id="test">位置情報を取得</button>
+<button id="sim">判定プログラムの自動試験</button>
+<p id="status" role="status" aria-live="polite">位置情報の利用許可は、取得ボタンを押したときに求めます。</p>
+<small>このページは取得した緯度・経度を運行情報APIへ送信したり、端末へ保存したりしません。診断結果にも緯度・経度は表示しません。</small>
+<h2>試験結果</h2>
+<button id="copy">結果をコピー</button>
+<pre id="log" aria-live="polite"></pre>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const line=s=>{$('log').textContent+=s+'\n';};
+const setStatus=s=>{$('status').textContent=s;};
+const MASTER='https://www.naga-den-spmap.com/api/master';
+function valid(lat,lon){return Number.isFinite(lat)&&Number.isFinite(lon)&&Math.abs(lat)<=90&&Math.abs(lon)<=180;}
+function distance(lat1,lon1,lat2,lon2){
+  if(!valid(lat1,lon1)||!valid(lat2,lon2))throw Error('座標が不正です');
+  const r=Math.PI/180,dlat=(lat2-lat1)*r,dlon=(lon2-lon1)*r;
+  const a=Math.sin(dlat/2)**2+Math.cos(lat1*r)*Math.cos(lat2*r)*Math.sin(dlon/2)**2;
+  return 6371000*2*Math.asin(Math.sqrt(Math.max(0,Math.min(1,a))));
+}
+function rank(stops,lat,lon){
+  if(!valid(lat,lon))throw Error('位置情報の座標が不正です');
+  return stops.filter(s=>s.no!=='cityhall_merged'&&valid(s.latitude,s.longitude))
+    .map(s=>({...s,meters:distance(lat,lon,s.latitude,s.longitude)}))
+    .sort((a,b)=>a.meters-b.meters||a.no.localeCompare(b.no));
+}
+function selectedStation(station,merge){
+  return merge&&['38','45'].includes(station.no)?'市役所（統合）':station.name;
+}
+function formatDistance(m){return m>=1000?(m/1000).toFixed(2)+' km':Math.round(m)+' m';}
+async function master(){
+  if(!window.SignageCore)throw Error('停留場判定プログラムが読み込めません');
+  const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),15000);
+  try{
+    const response=await fetch(MASTER,{cache:'no-store',signal:ctrl.signal});
+    line('停留場マスター: HTTP '+response.status);
+    if(!response.ok)throw Error('停留場マスター取得失敗');
+    const json=await response.json();
+    if(!Array.isArray(json.stations))throw Error('停留場マスター形式不正');
+    const stops=SignageCore.stopList(json);
+    const n=stops.filter(s=>valid(s.latitude,s.longitude)).length;
+    line('停留場座標: '+n+' / 39 件');
+    if(n!==39)throw Error('停留場座標の欠落があるため判定を中止します');
+    return stops;
+  }finally{clearTimeout(timer);}
+}
+function getPosition(){
+  return new Promise((resolve,reject)=>{
+    if(!navigator.geolocation){reject(Error('このブラウザは位置情報取得に非対応です'));return;}
+    navigator.geolocation.getCurrentPosition(resolve,e=>{
+      const reason={1:'位置情報の利用が許可されていません',2:'現在位置を取得できません',3:'位置情報の取得がタイムアウトしました'}[e.code]||'位置情報取得失敗';
+      reject(Error(reason+' (code '+e.code+')'));
+    },{enableHighAccuracy:true,maximumAge:0,timeout:20000});
+  });
+}
+function head(title){
+  $('log').textContent='';
+  line(title);
+  line('日時: '+new Date().toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}));
+  line('HTTPS: '+(window.isSecureContext?'OK':'NG'));
+}
+function lock(flag){$('test').disabled=flag;$('sim').disabled=flag;}
+$('test').onclick=async()=>{
+  head('位置情報・最寄り停留場試験');lock(true);setStatus('位置情報を取得しています…');
+  try{
+    // 必ずユーザーのクリックから直接位置情報取得を開始。
+    const [pos,stops]=await Promise.all([getPosition(),master()]);
+    const c=pos.coords;
+    if(!valid(c.latitude,c.longitude)||!Number.isFinite(c.accuracy)||c.accuracy<0)throw Error('位置情報の値が不正です');
+    const list=rank(stops,c.latitude,c.longitude),best=list[0];
+    line('位置情報取得: 正常');
+    line('取得精度（ブラウザ申告）: 約 '+formatDistance(c.accuracy));
+    line('位置情報取得時刻: '+new Date(pos.timestamp).toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo'}));
+    line('最寄り停留場: '+best.name);
+    line('最寄り停留場までの直線距離: '+formatDistance(best.meters));
+    if(['38','45'].includes(best.no))line('市役所統合設定ONのとき: '+selectedStation(best,true));
+    line('');line('近い停留場 上位3件:');
+    list.slice(0,3).forEach((s,i)=>line((i+1)+'. '+s.name+' / '+formatDistance(s.meters)));
+    line('総合判定: 取得・距離計算正常（取得精度は上記を確認）');
+    setStatus('試験完了');
+  }catch(e){line('試験エラー: '+e.message);setStatus('位置情報試験 要確認');}
+  finally{lock(false);}
+};
+function runChecks(stops){
+  const f=no=>stops.find(s=>s.no===no);
+  const check=(ok,label)=>{if(!ok)throw Error('自動試験異常: '+label);return label;};
+  const results=[];
+  const t=f('27'),c=f('38'),d=f('45');
+  results.push(check(distance(t.latitude,t.longitude,t.latitude,t.longitude)===0,'同一点の距離は0'));
+  results.push(check(Math.abs(distance(0,0,0,1)-111195)<2,'1度の距離計算'));
+  results.push(check(Math.abs(distance(32,129,33,130)-distance(33,130,32,129))<1e-6,'距離の対称性'));
+  results.push(check(rank(stops,t.latitude,t.longitude)[0].no==='27','長崎駅前の座標で長崎駅前を選択'));
+  results.push(check(rank(stops,c.latitude,c.longitude)[0].no==='38','市役所4・5系の個別判定'));
+  results.push(check(rank(stops,d.latitude,d.longitude)[0].no==='45','市役所3系の個別判定'));
+  results.push(check(selectedStation(c,true)==='市役所（統合）'&&selectedStation(d,true)==='市役所（統合）','市役所統合ON'));
+  results.push(check(selectedStation(c,false)===c.name&&selectedStation(d,false)===d.name,'市役所統合OFF'));
+  const r=rank(stops,t.latitude,t.longitude);
+  results.push(check(r.length===39&&!r.some(s=>s.no==='cityhall_merged'),'座標のない統合停留場は距離計算から除外'));
+  results.push(check(r.every((s,i)=>i===0||s.meters>=r[i-1].meters),'距離昇順'));
+  let rejected=false;try{rank(stops,91,0);}catch{rejected=true;}
+  results.push(check(rejected,'異常座標を拒否'));
+  results.push(check(rank(stops,33.2635,130.3009)[0].no==='11','沿線外の参考座標で最寄りを判定'));
+  return results;
+}
+$('sim').onclick=async()=>{
+  head('位置情報判定 自動試験（固定の試験用座標）');lock(true);setStatus('自動試験中…');
+  try{const results=runChecks(await master());results.forEach(s=>line('OK '+s));line('自動試験 '+results.length+' / '+results.length+' 項目正常');setStatus('自動試験完了');}
+  catch(e){line('試験エラー: '+e.message);setStatus('自動試験 要確認');}
+  finally{lock(false);}
+};
+$('copy').onclick=async()=>{
+  try{await navigator.clipboard.writeText($('log').textContent);setStatus('結果をコピーしました。');}
+  catch{const r=document.createRange();r.selectNodeContents($('log'));const s=getSelection();s.removeAllRanges();s.addRange(r);setStatus('結果を選択しました。コピーしてください。');}
+};
+</script>
+</body>
+</html>
