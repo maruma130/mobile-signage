@@ -5,10 +5,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark">
 <title>モバイルサイネージ</title>
-<link rel="stylesheet" href="signage-display.css?v=0.1.5">
+<link rel="stylesheet" href="signage-display.css?v=0.1.6">
 <script defer src="signage-core.js"></script>
-<script defer src="signage-motion.js?v=0.1.5"></script>
-<script defer src="signage-display.js?v=0.1.5"></script>
+<script defer src="signage-sound.js?v=0.1.6"></script>
+<script defer src="signage-motion.js?v=0.1.6"></script>
+<script defer src="signage-display.js?v=0.1.6"></script>
 </head>
 <body>
 <main class="app">
@@ -54,6 +55,10 @@
       <p id="settings-error" class="error" role="alert"></p>
     </section>
     <section class="settings-section">
+      <h3>ボタン操作音</h3>
+      <label class="check"><input type="checkbox" id="button-sound" checked>ボタン操作音を鳴らす</label>
+    </section>
+    <section class="settings-section">
       <h3>接近情報の更新設定</h3>
       <label class="check"><input type="checkbox" id="auto-refresh" checked>自動更新する</label>
       <label class="field-label" for="interval">更新間隔（秒）</label>
@@ -72,6 +77,11 @@
       <label for="flap-speed" class="field-label">フラップ速度</label>
       <div class="speed-row"><input type="range" id="flap-speed" min="3" max="10" value="7" step="1"><output id="flap-speed-label" for="flap-speed">7回／秒</output></div>
       <p class="help">方向幕は一定の速度で連続して巻き取ります。</p>
+      <label class="check"><input type="checkbox" id="effects" checked>効果音を鳴らす</label>
+      <label for="sound-volume" class="field-label">効果音量</label>
+      <div class="speed-row"><input id="sound-volume" type="range" min="0" max="100" step="10" value="30"><output id="sound-volume-label" for="sound-volume">30%</output></div>
+      <label class="check"><input type="checkbox" id="auto-sound">自動更新時にも効果音を鳴らす</label>
+      <p class="help">最初の画面操作後に音声が有効になります。ボタン操作音は演出とは独立した設定です。</p>
     </section>
     <section class="settings-section test-section">
       <h3>再現試験</h3>

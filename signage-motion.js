@@ -61,24 +61,28 @@ function createQueue({draw,transition,onActivity=()=>{}}){
   pending=null;if(active){active.abort();active=null;onActivity(false);}
   settle(target);
  }
- function publish(target,{enabled=true,force=false}={}){
+ function publish(target,{enabled=true,force=false,cause='silent'}={}){
   if(disposed)return;
   if(!enabled){stop(target);return;}
   if(!current||!compatible(current,target)){stop(target);return;}
-  if(active){pending={target,force};return;}
+  if(active){
+   if(pending&&sig(pending.target)===sig(target)){pending.force=pending.force||force;if(cause!=='silent')pending.cause=cause;}
+   else pending={target,force,cause};
+   return;
+  }
   if(sig(current)===sig(target)&&!force)return;
   const token=new AbortController(),from=current;active=token;onActivity(true);
-  Promise.resolve().then(()=>{check(token.signal);return transition(from,target,token.signal,force);})
-   .catch(()=>{}).finally(()=>{
+  Promise.resolve().then(()=>{check(token.signal);return transition(from,target,token.signal,force,cause);})
+   .catch(()=>{token.abort();}).finally(()=>{
     if(disposed||active!==token)return;
     active=null;settle(target);onActivity(false);
-    const next=pending;pending=null;if(next)publish(next.target,{force:next.force});
+    const next=pending;pending=null;if(next)publish(next.target,{force:next.force,cause:next.cause});
    });
  }
  function dispose(){disposed=true;pending=null;if(active){active.abort();active=null;onActivity(false);}}
  return {publish,dispose,active:()=>!!active};
 }
-function createPanel(doc,panel){
+function createPanel(doc,panel,{sound}={}){
  const role=r=>panel.querySelector('[data-panel-role='+r+']');
  const title=role('stop-title'), board=role('board');
  const elem=(tag,cls,text)=>{const e=doc.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;};
@@ -172,7 +176,7 @@ function createPanel(doc,panel){
   signal.addEventListener('abort',abort,{once:true});
   try{await animation.finished;check(signal);}finally{signal.removeEventListener('abort',abort);if(signal.aborted)animation.cancel();}
  }
- async function flapStep(el,next,signal){
+ async function flapStep(el,next,signal,cause){
   const old=el.dataset.value??'';
   if(old===next)return;
   // 下半分の旧表示を固定し、上半分が軸で反転してから新しい下半分に切り替える。
@@ -182,7 +186,7 @@ function createPanel(doc,panel){
     play(up,[{transform:'rotateX(0deg)'},{transform:'rotateX(-90deg)'}],{duration:500/speed,easing:'linear',fill:'forwards'},signal),
     play(down,[{transform:'rotateX(90deg)'},{transform:'rotateX(0deg)'}],{duration:500/speed,delay:500/speed,easing:'linear',fill:'both'},signal)
   ]);
-  check(signal);staticFlap(el,next);
+  check(signal);staticFlap(el,next);sound?.tick(cause);
  }
  async function rollStep(el,next,signal){
   const old=el.dataset.value??'|',a=ROLL.indexOf(old),b=ROLL.indexOf(next);
@@ -191,10 +195,13 @@ function createPanel(doc,panel){
   await play(track,positive?[{transform:'translateY(0)'},{transform:'translateY(-50%)'}]:[{transform:'translateY(-50%)'},{transform:'translateY(0)'}],{duration:1667,easing:'linear',fill:'forwards'},signal);
   check(signal);staticRoll(el,next);
  }
- async function transition(a,b,signal,force){
+ async function transition(a,b,signal,force,cause){
   if(!refs)return;
-  const jobs=[];
-  const put=(el,frames,step)=>{if(frames.length)jobs.push(sequence(frames,v=>step(el,v,signal),signal));};
+  const jobs=[],endMotion=sound?.beginMotion(cause,signal)||(()=>{});
+  const put=(el,frames,step)=>{if(frames.length){
+   if(step===rollStep){const endRoll=sound?.beginRoll(cause,signal)||(()=>{});jobs.push(sequence(frames,v=>step(el,v,signal),signal).finally(endRoll));}
+   else jobs.push(sequence(frames,v=>step(el,v,signal,cause),signal));
+  }};
   put(refs.title,placeFrames(a.stopName,b.stopName,force),flapStep);
   b.groups.forEach((g,i)=>g.slots.forEach((s,j)=>{
    const prev=a.groups[i].slots[j],r=refs.groups[i][j];
@@ -206,11 +213,11 @@ function createPanel(doc,panel){
    if(frames===null)staticRoll(r.roll,to);else put(r.roll,frames,rollStep);
    // 低床マークは固定表示部なので、最終コマ確定時に変更する。
   }));
-  await Promise.all(jobs);check(signal);
+  try{await Promise.all(jobs);check(signal);}finally{endMotion();}
  }
  const queue=createQueue({draw,transition,onActivity:moving=>panel.classList.toggle('animating',moving)});
- return {publish(model,{enabled=true,animate=true,force=false,flapSpeed=7}={}){
-   speed=Math.max(3,Math.min(10,flapSpeed));queue.publish(presentation(model),{enabled:enabled&&animate,force});
+ return {publish(model,{enabled=true,animate=true,force=false,flapSpeed=7,cause='silent'}={}){
+   speed=Math.max(3,Math.min(10,flapSpeed));queue.publish(presentation(model),{enabled:enabled&&animate,force,cause});
  },dispose(){queue.dispose();title.classList.remove('motion-title');title.removeAttribute('aria-label');}};
 }
 return {ROLL,SPLITS,stripKey,rollFrames,digitFrames,placeFrames,timeTokens,carTokens,presentation,createQueue,sequence,createPanel};

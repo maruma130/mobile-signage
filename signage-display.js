@@ -48,6 +48,8 @@ function validateSettings(s){
   validateWindows(s.windows??[]);
   if(s.animation!==undefined&&typeof s.animation!=='boolean')throw Error('演出設定が不正です。');
   if(s.flapSpeed!==undefined&&(!Number.isInteger(s.flapSpeed)||s.flapSpeed<3||s.flapSpeed>10))throw Error('フラップ速度は3～10回／秒で指定してください。');
+  for(const k of ['effects','autoSound','buttonSound'])if(s[k]!==undefined&&typeof s[k]!=='boolean')throw Error('効果音設定が不正です。');
+  if(s.volume!==undefined&&(!Number.isInteger(s.volume)||s.volume<0||s.volume>100||s.volume%10!==0))throw Error('効果音量は0～100の10刻みで指定してください。');
   return s;
 }
 function validateWindows(windows){
@@ -84,6 +86,7 @@ function loadSettings(storage){
     if(parsed.layout!==undefined)settings.layout=parsed.layout;
     if(parsed.animation!==undefined)settings.animation=parsed.animation;
     if(parsed.flapSpeed!==undefined)settings.flapSpeed=parsed.flapSpeed;
+    for(const k of ['effects','autoSound','buttonSound','volume'])if(parsed[k]!==undefined)settings[k]=parsed[k];
     return {settings:validateSettings(settings),warning:''};
   }catch{return {settings:defaults(),warning:'保存済み設定を読み込めなかったため初期設定を使用します。'};}
 }
@@ -144,14 +147,14 @@ function createUpdateLoop({request,onState=()=>{},clock=Date.now,setTimer=setTim
     if(autoAllowed()&&!active){deadline=clock()+config.interval*1000;pulse();}
     else emit();
   }
-  function start(manual){
+  function start(manual,userAction=false){
     if(syncPause())emit();
     if(!eligible()||(!manual&&!autoAllowed()))return false;
     if(active)return false;
     clear();
     if(manual)config.snapshot=false;
     const token=new AbortController();active=token;activeManual=manual;emit();
-    Promise.resolve().then(()=>{if(!token.signal.aborted)return request(token.signal,{manual,paused});}).catch(()=>{}).finally(()=>{
+    Promise.resolve().then(()=>{if(!token.signal.aborted)return request(token.signal,{manual,paused,userAction});}).catch(()=>{}).finally(()=>{
       if(active!==token)return;
       active=null;activeManual=false;
       if(disposed)return;
@@ -241,7 +244,18 @@ function init(doc){
   const storage={getItem:k=>win.localStorage.getItem(k),setItem:(k,v)=>win.localStorage.setItem(k,v)};
   const saved=loadSettings(storage);
   let settings=saved.settings,storageWarning=saved.warning,source=null,failure='',pending=null,expiryTimer=null,selectingFile=false;
-  let loop, motions=[], forceMotion=false;
+  let loop, motions=[], forceMotion=false, interacted=false;
+  const sound=win.SignageSound?.createEngine({
+    audioContext:()=>{const Ac=win.AudioContext||win.webkitAudioContext;return Ac?new Ac():null;},
+    fetcher:file=>win.fetch(file,{cache:'force-cache',credentials:'same-origin'}),
+    visible:()=>!doc.hidden
+  });
+  function soundSettings(){return {animation:settings.animation??true,effects:settings.effects??true,auto:settings.autoSound??false,volume:settings.volume??30,button:settings.buttonSound??true};}
+  function configureSound(){sound?.configure(soundSettings());}
+  function unlockAudio(){interacted=true;sound?.unlock();}
+  doc.addEventListener('pointerdown',unlockAudio,{capture:true});
+  doc.addEventListener('keydown',unlockAudio,{capture:true});
+  configureSound();
   const online=()=>win.navigator.onLine!==false;
   function updateState(state){
     const text=state.snapshot?'再現中':!state.online?'通信なし':!state.visible?'休止中':state.busy?'更新中':state.paused?'休止中':!state.auto?'停止中':state.seconds===null?'':state.seconds+'秒';
@@ -270,7 +284,8 @@ function init(doc){
     const location=make('div',slot.currentLocation,'location');
     t.append(time,dest,info,location);return t;
   }
-  function render(){
+  function render(cause='silent'){
+    configureSound();
     const problem=!online()?'オフライン':failure, now=Date.now();
     const list=models(source,settings,now,problem,!!loop?.state().paused&&source?.mode!=='snapshot'),m=list[0];
     const panelRoot=$('panels'),layout=settings.layout??'auto';
@@ -288,8 +303,8 @@ function init(doc){
       panelRoot.replaceChildren();
       list.forEach((_,i)=>{
         const panel=$('panel-template').content.firstElementChild.cloneNode(true);
-        panel.querySelector('[data-panel-role=refresh]').onclick=()=>loop.start(true);
-        panel.querySelector('[data-panel-role=settings]').onclick=()=>openSettings(i);
+        panel.querySelector('[data-panel-role=refresh]').onclick=()=>{sound?.beep();loop.start(true,true);};
+        panel.querySelector('[data-panel-role=settings]').onclick=()=>{sound?.beep();openSettings(i);};
         panel.querySelector('[data-panel-role=details]').onclick=()=>$('message-dialog').showModal();
         panelRoot.append(panel);
       });
@@ -301,8 +316,8 @@ function init(doc){
       role('service-text').textContent=serviceText;role('service-text').className=serviceClass;
       const Motion=win.SignageMotion;
       if((settings.animation??true)&&Motion){
-        if(!motions[i])motions[i]=Motion.createPanel(doc,panel);
-        motions[i].publish(v,{animate:!doc.hidden&&v.usable&&v.state!=='stale'&&!problem,force:forceMotion,flapSpeed:settings.flapSpeed??7});
+        if(!motions[i])motions[i]=Motion.createPanel(doc,panel,{sound});
+        motions[i].publish(v,{animate:!doc.hidden&&v.usable&&v.state!=='stale'&&!problem,force:forceMotion,flapSpeed:settings.flapSpeed??7,cause});
       }else{
         if(motions[i]){motions[i].dispose();motions[i]=null;}
         role('stop-title').textContent=v.stopName;
@@ -327,14 +342,15 @@ function init(doc){
     clearTimeout(expiryTimer);
     if(source?.mode==='live'&&m.usable){const end=Math.min(source.at,Date.parse(source.data.location_data.time))+TTL+1;expiryTimer=setTimeout(render,Math.max(1,end-Date.now()));}
   }
-  async function refresh(signal){
+  async function refresh(signal,info={}){
     if(signal.aborted)return;
     failure='';if(source?.mode==='snapshot')source=null;render();
+    let cause='silent';
     try{
       const next=await fetchData(source?.mode==='live'?source:null,win.fetch.bind(win),Date.now,signal);
-      if(!signal.aborted)source=next;
+      if(!signal.aborted){source=next;cause=info.userAction?'manual':info.manual?'silent':'auto';}
     }catch(e){if(!signal.aborted)failure=e.message;}
-    finally{render();}
+    finally{render(cause);}
   }
   let draftWindows=[];
   function drawWindows(){
@@ -397,7 +413,8 @@ function init(doc){
     $('auto-refresh').checked=settings.auto;$('interval').value=String(settings.interval);
     $('interval').disabled=!settings.auto;
     draftWindows=settings.windows.map(w=>({...w}));drawWindows();
-    $('animation').checked=settings.animation??true;$('flap-speed').value=String(settings.flapSpeed??7);updateMotionForm();
+    $('animation').checked=settings.animation??true;$('flap-speed').value=String(settings.flapSpeed??7);
+    $('effects').checked=settings.effects??true;$('auto-sound').checked=settings.autoSound??false;$('sound-volume').value=String(settings.volume??30);$('button-sound').checked=settings.buttonSound??true;updateMotionForm();
     $('settings-error').textContent='';$('snapshot-error').textContent='';$('snapshot').value='';pending=null;
   }
   function openSettings(selected=-1,add=false){
@@ -410,8 +427,12 @@ function init(doc){
   $('add-panel').onclick=()=>{if(draftPanels.length<4){draftPanels=addPanel(draftPanels);drawEditors(draftPanels.length-1);}};
   for(const b of doc.querySelectorAll('[data-close]'))b.onclick=()=>{if(b.dataset.close==='settings-dialog'&&selectingFile)return;$(b.dataset.close).close();};
   $('auto-refresh').onchange=()=>{$('interval').disabled=!$('auto-refresh').checked;};
-  function updateMotionForm(){$('flap-speed').disabled=!$('animation').checked;$('flap-speed-label').textContent=$('flap-speed').value+'回／秒';}
-  $('animation').onchange=updateMotionForm;$('flap-speed').oninput=updateMotionForm;
+  function updateMotionForm(){
+    const enabled=$('animation').checked,effects=enabled&&$('effects').checked;
+    $('flap-speed').disabled=!enabled;$('effects').disabled=!enabled;$('sound-volume').disabled=!effects;$('auto-sound').disabled=!effects;
+    $('flap-speed-label').textContent=$('flap-speed').value+'回／秒';$('sound-volume-label').textContent=$('sound-volume').value+'%';
+  }
+  $('animation').onchange=updateMotionForm;$('flap-speed').oninput=updateMotionForm;$('effects').onchange=updateMotionForm;$('sound-volume').oninput=updateMotionForm;
   $('snapshot').onchange=async()=>{
     const f=$('snapshot').files[0];pending=null;$('snapshot-error').textContent='';if(!f)return;
     selectingFile=true;$('apply').disabled=true;
@@ -426,12 +447,12 @@ function init(doc){
       const auto=$('auto-refresh').checked, entered=Number($('interval').value);
       const interval=!auto&&(!Number.isInteger(entered)||entered<10||entered>999)?settings.interval:entered;
       const panels=draftPanels.map(clonePanel);validatePanels(panels);
-      const s=validateSettings({...clonePanel(panels[0]),panels,layout:$('layout').value,auto,interval,windows:draftWindows.map(w=>({...w})),animation:$('animation').checked,flapSpeed:Number($('flap-speed').value)});
+      const s=validateSettings({...clonePanel(panels[0]),panels,layout:$('layout').value,auto,interval,windows:draftWindows.map(w=>({...w})),animation:$('animation').checked,flapSpeed:Number($('flap-speed').value),effects:$('effects').checked,autoSound:$('auto-sound').checked,volume:Number($('sound-volume').value),buttonSound:$('button-sound').checked});
       if(pending&&isBusy())throw Error('実データの取得が終わってから決定してください。');
-      settings=s;storageWarning=saveSettings(storage,settings);
+      settings=s;storageWarning=saveSettings(storage,settings);configureSound();
       if(pending){source=pending;failure='';pending=null;}
       loop.configure({auto:settings.auto,interval:settings.interval,snapshot:source?.mode==='snapshot',windows:settings.windows},{resume:true});
-      $('settings-dialog').close();forceMotion=settings.animation;render();
+      $('settings-dialog').close();forceMotion=settings.animation;render('settings');
     }catch(err){$('settings-error').textContent=err.message;$('settings-error').scrollIntoView({block:'nearest'});}
   };
   let previousBusy=false,previousPaused=false;
@@ -443,11 +464,11 @@ function init(doc){
     if(previousBusy!==state.busy||changed){previousBusy=state.busy;render();}
   }});
   loop.configure({auto:settings.auto,interval:settings.interval,visible:!doc.hidden,online:online(),windows:settings.windows});
-  doc.addEventListener('visibilitychange',()=>{loop.configure({visible:!doc.hidden},{resume:true});render();});
+  doc.addEventListener('visibilitychange',()=>{if(doc.hidden)sound?.hide();else if(interacted)sound?.unlock();loop.configure({visible:!doc.hidden},{resume:true});render();});
   win.addEventListener('offline',()=>{loop.configure({online:false});render();});
   win.addEventListener('online',()=>{loop.configure({online:true},{resume:true});render();});
-  win.addEventListener('pagehide',()=>{loop.configure({visible:false});motions.forEach(m=>m?.dispose());motions=[];});
-  win.addEventListener('pageshow',e=>{if(e.persisted){loop.configure({visible:!doc.hidden,online:online()},{resume:true});render();}});
+  win.addEventListener('pagehide',()=>{sound?.hide();loop.configure({visible:false});motions.forEach(m=>m?.dispose());motions=[];});
+  win.addEventListener('pageshow',e=>{if(e.persisted){if(interacted&&!doc.hidden)sound?.unlock();loop.configure({visible:!doc.hidden,online:online()},{resume:true});render();}});
   render();
   if(!doc.hidden&&online()&&!loop.state().paused)loop.start(true);
 }

@@ -154,3 +154,5 @@ legend{font-weight:700;font-size:14px;margin:0 0 5px}
 .roll-blank{background:#fff}
 .location-flap .flap-glyph[data-count="2"],.location-flap .flap-glyph[data-count="3"]{padding-inline:1em;justify-content:space-between}
 .location-flap .flap-glyph[data-count="4"]{padding-inline:.5em;justify-content:space-between}
+
+.check:has(input:disabled){opacity:.55}
