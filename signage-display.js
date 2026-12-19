@@ -13,11 +13,36 @@ const DEFAULT=Object.freeze({stop:'27',directions:['upper','lower'],routes:[0,1,
 const defaults=()=>({...DEFAULT,directions:[...DEFAULT.directions],routes:[...DEFAULT.routes],windows:[]});
 const ABBR=Object.freeze({'スタジアムシティノース':'SCノース','スタジアムシティサウス':'SCサウス','メディカルセンター':'ﾒﾃﾞｨｶﾙC'});
 const abbreviation=name=>ABBR[name]||name;
-function validateSettings(s){
-  if(!C.stopList().some(x=>x.no===s.stop))throw Error('停留場を選択してください。');
+function validatePanel(s){
+  if(!s||!C.stopList().some(x=>x.no===s.stop))throw Error('停留場を選択してください。');
   if(!Array.isArray(s.directions)||!s.directions.length)throw Error('上段・下段の両方をOFFにはできません。');
   if(!Array.isArray(s.routes)||!s.routes.length)throw Error('系統フィルターを1つ以上ONにしてください。');
   if(s.directions.some(d=>!['upper','lower'].includes(d))||s.routes.some(n=>![0,1,2,3,4,5].includes(n)))throw Error('設定値が不正です。');
+  return s;
+}
+function getPanels(settings){
+  return settings.panels??[{stop:settings.stop,directions:settings.directions,routes:settings.routes}];
+}
+function validatePanels(panels){
+  if(!Array.isArray(panels)||panels.length<1||panels.length>4)throw Error('パネルは1～4件にしてください。');
+  const stops=new Set();
+  panels.forEach((p,i)=>{
+    try{validatePanel(p);}catch(err){throw Error('パネル '+(i+1)+'：'+err.message);}
+    if(stops.has(p.stop))throw Error('同じ停留場は重複して設定できません。');
+    stops.add(p.stop);
+  });
+  return panels;
+}
+const clonePanel=p=>({stop:p.stop,directions:[...p.directions],routes:[...p.routes]});
+function addPanel(panels){
+  if(panels.length>=4)throw Error('パネルは最大4件です。');
+  const used=new Set(panels.map(p=>p.stop));
+  const next=C.stopList().find(s=>!used.has(s.no));
+  return [...panels,{stop:next.no,directions:['upper','lower'],routes:[0,1,2,3,4,5]}];
+}
+function validateSettings(s){
+  validatePanels(getPanels(s));
+  if(s.layout!==undefined&&!['auto','vertical','horizontal','grid'].includes(s.layout))throw Error('パネル配置が不正です。');
   if(typeof s.auto!=='boolean')throw Error('自動更新設定が不正です。');
   if(!Number.isInteger(s.interval)||s.interval<10||s.interval>999)throw Error('更新間隔は10～999秒の整数を指定してください。');
   validateWindows(s.windows??[]);
@@ -53,6 +78,8 @@ function loadSettings(storage){
     if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw Error();
     const d=defaults();
     const settings={stop:parsed.stop??d.stop,directions:parsed.directions??d.directions,routes:parsed.routes??d.routes,auto:parsed.auto??d.auto,interval:parsed.interval??d.interval,windows:parsed.windows??d.windows};
+    if(parsed.panels!==undefined){settings.panels=parsed.panels;validatePanels(settings.panels);Object.assign(settings,clonePanel(settings.panels[0]));}
+    if(parsed.layout!==undefined)settings.layout=parsed.layout;
     return {settings:validateSettings(settings),warning:''};
   }catch{return {settings:defaults(),warning:'保存済み設定を読み込めなかったため初期設定を使用します。'};}
 }
@@ -157,7 +184,7 @@ function blankData(now){
   return {location_data:{time:new Date(now).toISOString(),datas:{}},message:null,master:null};
 }
 function model(source,settings,now=Date.now(),failure='',paused=false){
-  validateSettings(settings);
+  validatePanel(settings);
   const hasData=!!source;
   const reference=source?.mode==='snapshot'?source.at:now;
   const stale=hasData&&source.mode==='live'&&(now-Date.parse(source.data.location_data.time)>TTL||now-source.at>TTL);
@@ -173,6 +200,10 @@ function model(source,settings,now=Date.now(),failure='',paused=false){
       const a=row.arrivals[i];return a?{...a,destination:abbreviation(a.destination),currentLocation:abbreviation(a.currentLocation)}:{empty:true,text:i===0?emptyText:''};
     })}))
   };
+}
+function models(source,settings,now=Date.now(),failure='',paused=false){
+  validateSettings(settings);
+  return getPanels(settings).map(p=>model(source,p,now,failure,paused));
 }
 async function fetchJSON(key,fetcher=fetch,signal){
   const controller=new AbortController(), timeout=setTimeout(()=>controller.abort(),10000);
@@ -210,8 +241,8 @@ function init(doc){
   const online=()=>win.navigator.onLine!==false;
   function updateState(state){
     const text=state.snapshot?'再現中':!state.online?'通信なし':!state.visible?'休止中':state.busy?'更新中':state.paused?'休止中':!state.auto?'停止中':state.seconds===null?'':state.seconds+'秒';
-    $('countdown').textContent=text;
-    $('refresh').disabled=state.busy||!state.online||!state.visible;
+    for(const x of doc.querySelectorAll('[data-panel-role=countdown]'))x.textContent=text;
+    for(const x of doc.querySelectorAll('[data-panel-role=refresh]'))x.disabled=state.busy||!state.online||!state.visible;
   }
   const isBusy=()=>loop?.state().busy??false;
   function make(tag,text,cls){const e=doc.createElement(tag);if(text!==undefined&&text!==null)e.textContent=text;if(cls)e.className=cls;return e;}
@@ -236,18 +267,39 @@ function init(doc){
     t.append(time,dest,info,location);return t;
   }
   function render(){
-    const problem=!online()?'オフライン':failure;
-    const m=model(source,settings,Date.now(),problem,!!loop?.state().paused&&source?.mode!=='snapshot');
-    $('stop-title').textContent=m.stopName;$('updated').textContent=m.updated;
-    $('board').replaceChildren();
-    for(const g of m.groups){const section=make('section',null,'direction');section.append(make('h3',g.label,'direction-title'));const row=make('div',null,'trains');for(const slot of g.slots)row.append(train(slot));section.append(row);$('board').append(section);}
-    if(!m.groups.length)$('board').append(make('p','選択方向の表示対象がありません。'));
-    // メッセージの詳細は全文。通常表示は日本語部分を優先。
+    const problem=!online()?'オフライン':failure, now=Date.now();
+    const list=models(source,settings,now,problem,!!loop?.state().paused&&source?.mode!=='snapshot'),m=list[0];
+    const panelRoot=$('panels'),layout=settings.layout??'auto';
+    panelRoot.className='panels layout-'+layout+(list.length>1?' multi':'');
+    doc.querySelector('.app').className='app'+(list.length>1?' multi':'')+(layout==='vertical'?' vertical':'');
+    // メッセージは一度だけ取得し、全パネルに共通表示する。
     const raw=source?m.message:'運行情報を取得できません';
     const japanese=raw.split(/\r?\n/).map(s=>s.replace(/[A-Za-z].*$/,'').trim()).filter(Boolean).join(' ')||raw;
     const normal=/平常|通常/.test(japanese);
-    $('service-text').textContent=m.state==='paused'?'更新停止時間帯':m.state==='stale'?'取得情報が古くなっています':!online()?'オフライン':failure?'取得失敗':!source?'データ取得中':japanese;
-    $('service-text').className='service '+(m.state==='stale'||problem?'error':normal?'':'warning');
+    const serviceText=m.state==='paused'?'更新停止時間帯':m.state==='stale'?'取得情報が古くなっています':!online()?'オフライン':failure?'取得失敗':!source?'データ取得中':japanese;
+    const serviceClass='service '+(m.state==='stale'||problem?'error':normal?'':'warning');
+    // パネル数が変わった時だけ枠と操作ボタンを作り直す。
+    if(panelRoot.children.length!==list.length){
+      panelRoot.replaceChildren();
+      list.forEach((_,i)=>{
+        const panel=$('panel-template').content.firstElementChild.cloneNode(true);
+        panel.querySelector('[data-panel-role=refresh]').onclick=()=>loop.start(true);
+        panel.querySelector('[data-panel-role=settings]').onclick=()=>openSettings(i);
+        panel.querySelector('[data-panel-role=details]').onclick=()=>$('message-dialog').showModal();
+        panelRoot.append(panel);
+      });
+    }
+    list.forEach((v,i)=>{
+      const panel=panelRoot.children[i],role=r=>panel.querySelector('[data-panel-role='+r+']');
+      panel.setAttribute('aria-label',v.stopName+' 接近車両情報');
+      role('stop-title').textContent=v.stopName;role('updated').textContent=v.updated;
+      role('service-text').textContent=serviceText;role('service-text').className=serviceClass;
+      const board=role('board');board.replaceChildren();
+      for(const g of v.groups){const section=make('section',null,'direction');section.append(make('h3',g.label,'direction-title'));const row=make('div',null,'trains');for(const slot of g.slots)row.append(train(slot));section.append(row);board.append(section);}
+      if(!v.groups.length)board.append(make('p','選択方向の表示対象がありません。'));
+    });
+    $('add-panel-main').disabled=list.length>=4;
+    if(loop)updateState(loop.state());
     $('message-full').textContent=(failure?failure+'\n\n':'')+(source?raw+'\n\n取得時刻：'+m.updated:'運行情報を取得できません');
     let status='';
     if(!online())status='オフラインです。'+(m.usable?' 最終取得情報を表示しています。':'');
@@ -296,21 +348,52 @@ function init(doc){
     $('add-pause').disabled=draftWindows.length>=10;
   }
   $('add-pause').onclick=()=>{if(draftWindows.length<10){draftWindows.push({enabled:true,start:60,end:300});drawWindows();}};
-  function setForm(){
-    const select=$('stop');select.replaceChildren();
-    for(const s of C.stopList(source?.data?.master)){const o=make('option',s.name);o.value=s.no;select.append(o);}select.value=settings.stop;
-    for(const e of doc.querySelectorAll('[name=direction]'))e.checked=settings.directions.includes(e.value);
-    for(const e of doc.querySelectorAll('[name=route]'))e.checked=settings.routes.includes(Number(e.value));
+  let draftPanels=[];
+  function drawEditors(selected=-1){
+    const root=$('panel-editors');root.replaceChildren();
+    draftPanels.forEach((p,i)=>{
+      const box=make('section',null,'panel-editor'+(selected===i?' selected':''));
+      const head=make('div',null,'panel-editor-head'),actions=make('div',null,'panel-editor-actions');
+      head.append(make('h4','パネル '+(i+1)));
+      const control=(text,label,disabled,action,cls)=>{
+        const b=make('button',text,cls);b.type='button';b.setAttribute('aria-label',label);b.disabled=disabled;b.onclick=action;actions.append(b);
+      };
+      control('↑','パネルを上に移動',i===0,()=>{[draftPanels[i-1],draftPanels[i]]=[draftPanels[i],draftPanels[i-1]];drawEditors(i-1);});
+      control('↓','パネルを下に移動',i===draftPanels.length-1,()=>{[draftPanels[i+1],draftPanels[i]]=[draftPanels[i],draftPanels[i+1]];drawEditors(i+1);});
+      control('削除','パネル '+(i+1)+' を削除',draftPanels.length===1,()=>{draftPanels.splice(i,1);drawEditors();},'delete-panel');
+      head.append(actions);box.append(head);
+      const select=make('select');select.setAttribute('aria-label','パネル '+(i+1)+' 表示停留場手動設定');
+      for(const s of C.stopList(source?.data?.master)){const o=make('option',s.name);o.value=s.no;select.append(o);}
+      select.value=p.stop;select.onchange=()=>{p.stop=select.value;};
+      box.append(make('p','表示停留場手動設定','field-label'),select,make('p','表示内容の設定','section-label'));
+      const check=(value,list,labelText,chip)=>{
+        const l=make('label',null,'check'),input=make('input');input.type='checkbox';input.checked=p[list].includes(value);
+        input.onchange=()=>{p[list]=input.checked?[...p[list],value]:p[list].filter(x=>x!==value);};
+        l.append(input);if(chip)l.append(make('span',String(value),'route-chip route-'+value));l.append(doc.createTextNode(labelText));return l;
+      };
+      box.append(check('upper','directions','上段（上り）表示'),check('lower','directions','下段（下り）表示'));
+      const fs=make('fieldset'),grid=make('div',null,'route-options');fs.append(make('legend','系統フィルター'));
+      for(const r of [1,2,3,4,5,0])grid.append(check(r,'routes',r?'号系統':'系統番号なし',r>0));fs.append(grid);box.append(fs);root.append(box);
+    });
+    $('add-panel').disabled=draftPanels.length>=4;
+  }
+  function setForm(selected=-1){
+    draftPanels=getPanels(settings).map(clonePanel);
+    $('layout').value=settings.layout??'auto';drawEditors(selected);
     $('auto-refresh').checked=settings.auto;$('interval').value=String(settings.interval);
     $('interval').disabled=!settings.auto;
     draftWindows=settings.windows.map(w=>({...w}));drawWindows();
     $('settings-error').textContent='';$('snapshot-error').textContent='';$('snapshot').value='';pending=null;
   }
-  const chosen=name=>Array.from(doc.querySelectorAll('input[name="'+name+'"]:checked'),e=>e.value);
-  $('settings').onclick=()=>{setForm();$('settings-dialog').showModal();};
-  $('details').onclick=()=>$('message-dialog').showModal();
+  function openSettings(selected=-1,add=false){
+    setForm(selected);
+    if(add&&draftPanels.length<4){draftPanels=addPanel(draftPanels);selected=draftPanels.length-1;drawEditors(selected);}
+    $('settings-dialog').showModal();
+    if(selected>=0&&$('panel-editors').children[selected])$('panel-editors').children[selected].scrollIntoView({block:'nearest'});
+  }
+  $('add-panel-main').onclick=()=>openSettings(-1,true);
+  $('add-panel').onclick=()=>{if(draftPanels.length<4){draftPanels=addPanel(draftPanels);drawEditors(draftPanels.length-1);}};
   for(const b of doc.querySelectorAll('[data-close]'))b.onclick=()=>{if(b.dataset.close==='settings-dialog'&&selectingFile)return;$(b.dataset.close).close();};
-  $('refresh').onclick=()=>loop.start(true);
   $('auto-refresh').onchange=()=>{$('interval').disabled=!$('auto-refresh').checked;};
   $('snapshot').onchange=async()=>{
     const f=$('snapshot').files[0];pending=null;$('snapshot-error').textContent='';if(!f)return;
@@ -325,13 +408,14 @@ function init(doc){
     try{
       const auto=$('auto-refresh').checked, entered=Number($('interval').value);
       const interval=!auto&&(!Number.isInteger(entered)||entered<10||entered>999)?settings.interval:entered;
-      const s=validateSettings({stop:$('stop').value,directions:chosen('direction'),routes:chosen('route').map(Number),auto,interval,windows:draftWindows.map(w=>({...w}))});
+      const panels=draftPanels.map(clonePanel);validatePanels(panels);
+      const s=validateSettings({...clonePanel(panels[0]),panels,layout:$('layout').value,auto,interval,windows:draftWindows.map(w=>({...w}))});
       if(pending&&isBusy())throw Error('実データの取得が終わってから決定してください。');
       settings=s;storageWarning=saveSettings(storage,settings);
       if(pending){source=pending;failure='';pending=null;}
       loop.configure({auto:settings.auto,interval:settings.interval,snapshot:source?.mode==='snapshot',windows:settings.windows},{resume:true});
       $('settings-dialog').close();render();
-    }catch(err){$('settings-error').textContent=err.message;}
+    }catch(err){$('settings-error').textContent=err.message;$('settings-error').scrollIntoView({block:'nearest'});}
   };
   let previousBusy=false,previousPaused=false;
   loop=createUpdateLoop({request:refresh,onState:state=>{
@@ -350,5 +434,5 @@ function init(doc){
   render();
   if(!doc.hidden&&online()&&!loop.state().paused)loop.start(true);
 }
-return {init,model,validateSettings,unpackSnapshot,fetchData,abbreviation,loadSettings,saveSettings,createUpdateLoop,validateWindows,isPaused,nextBoundary,jstMinute,DEFAULT,STORAGE_KEY};
+return {init,model,models,validateSettings,getPanels,validatePanels,addPanel,unpackSnapshot,fetchData,abbreviation,loadSettings,saveSettings,createUpdateLoop,validateWindows,isPaused,nextBoundary,jstMinute,DEFAULT,STORAGE_KEY};
 });

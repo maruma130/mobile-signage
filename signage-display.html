@@ -5,32 +5,35 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark">
 <title>モバイルサイネージ</title>
-<link rel="stylesheet" href="signage-display.css?v=0.1.3">
+<link rel="stylesheet" href="signage-display.css?v=0.1.4">
 <script defer src="signage-core.js"></script>
-<script defer src="signage-display.js?v=0.1.3"></script>
+<script defer src="signage-display.js?v=0.1.4"></script>
 </head>
 <body>
 <main class="app">
   <header class="app-heading">
     <h1>モバイルサイネージ</h1>
-    <span class="test-label">試験環境</span>
+    <div class="app-heading-actions"><span class="test-label">試験環境</span><button id="add-panel-main" type="button" class="panel-button" aria-label="パネルを追加">＋</button></div>
   </header>
-  <section class="panel" aria-label="接近車両情報">
-    <div class="panel-top">
-      <h2 id="stop-title">長崎駅前</h2>
-      <div class="controls">
-        <button type="button" id="refresh" class="panel-button">更新 <span aria-hidden="true">↻</span></button>
-        <span id="countdown" class="countdown" aria-label="次回更新までの時間"></span>
-        <button type="button" id="settings" class="panel-button">設定 <span aria-hidden="true">≡</span></button>
+  <div id="panels" class="panels layout-auto" aria-label="停留場別接近情報"></div>
+  <template id="panel-template">
+    <section class="panel" aria-label="接近車両情報">
+      <div class="panel-top">
+        <h2 data-panel-role="stop-title">長崎駅前</h2>
+        <div class="controls">
+          <button type="button" data-panel-role="refresh" class="panel-button">更新 <span aria-hidden="true">↻</span></button>
+          <span data-panel-role="countdown" class="countdown" aria-label="次回更新までの時間"></span>
+          <button type="button" data-panel-role="settings" class="panel-button">設定 <span aria-hidden="true">≡</span></button>
+        </div>
+        <div class="updated"><span data-panel-role="updated">--:--</span><span class="updated-label">更新</span></div>
       </div>
-      <div class="updated"><span id="updated">--:--</span><span class="updated-label">更新</span></div>
-    </div>
-    <div class="service-row">
-      <p id="service-text" class="service" role="status" aria-live="polite">データ取得中</p>
-      <button type="button" class="detail-button" id="details">詳細</button>
-    </div>
-    <div id="board" class="board" aria-label="方面別接近車両"></div>
-  </section>
+      <div class="service-row">
+        <p data-panel-role="service-text" class="service">データ取得中</p>
+        <button type="button" class="detail-button" data-panel-role="details">詳細</button>
+      </div>
+      <div data-panel-role="board" class="board" aria-label="方面別接近車両"></div>
+    </section>
+  </template>
   <p id="status" class="data-status" role="status" aria-live="polite">接続中…</p>
 </main>
 
@@ -38,9 +41,16 @@
   <form id="settings-form">
     <header class="dialog-heading"><h2 id="settings-title">詳細設定</h2><button type="button" data-close="settings-dialog" class="close-button" aria-label="閉じる">×</button></header>
     <section class="settings-section">
-      <h3>停留場設定</h3>
-      <label class="field-label" for="stop">表示停留場手動設定</label>
-      <select id="stop"></select>
+      <h3>停留場・パネル設定</h3>
+      <label for="layout" class="field-label">パネル配置</label>
+      <select id="layout" class="field-select">
+        <option value="auto">自動</option><option value="vertical">縦並び</option>
+        <option value="horizontal">横並び</option><option value="grid">2×2</option>
+      </select>
+      <div id="panel-editors"></div>
+      <button type="button" id="add-panel" class="secondary add-pause">＋ パネルを追加</button>
+      <p class="help">1～4パネル。同じ停留場の重複登録はできません。市役所（統合）と従来の市役所は個別に設定できます。</p>
+      <p id="settings-error" class="error" role="alert"></p>
     </section>
     <section class="settings-section">
       <h3>接近情報の更新設定</h3>
@@ -54,20 +64,6 @@
       <p class="help">日本時間（毎日）。指定した時間帯は自動更新を停止して車両情報を消去します。手動更新は可能です。日付をまたぐ時間帯も設定できます。</p>
       <div id="pause-windows"></div>
       <button type="button" id="add-pause" class="secondary add-pause">＋ 時間帯を追加</button>
-    </section>
-    <section class="settings-section">
-      <h3>表示内容の設定</h3>
-      <label class="check"><input type="checkbox" name="direction" value="upper" checked>上段（上り）表示</label>
-      <label class="check"><input type="checkbox" name="direction" value="lower" checked>下段（下り）表示</label>
-      <fieldset><legend>系統フィルター</legend><div class="route-options">
-        <label class="check"><input type="checkbox" name="route" value="1" checked><span class="route-chip route-1">1</span>号系統</label>
-        <label class="check"><input type="checkbox" name="route" value="2" checked><span class="route-chip route-2">2</span>号系統</label>
-        <label class="check"><input type="checkbox" name="route" value="3" checked><span class="route-chip route-3">3</span>号系統</label>
-        <label class="check"><input type="checkbox" name="route" value="4" checked><span class="route-chip route-4">4</span>号系統</label>
-        <label class="check"><input type="checkbox" name="route" value="5" checked><span class="route-chip route-5">5</span>号系統</label>
-        <label class="check"><input type="checkbox" name="route" value="0" checked>系統番号なし</label>
-      </div></fieldset>
-      <p id="settings-error" class="error" role="alert"></p>
     </section>
     <section class="settings-section test-section">
       <h3>再現試験</h3>
