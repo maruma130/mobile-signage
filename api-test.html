@@ -1,0 +1,297 @@
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+    <title>モバイルサイネージ API接続試験</title>
+    <style>
+        body {
+            font-family: sans-serif;
+            background: #f4f5f7;
+            color: #222;
+            margin: 0;
+            padding: 20px;
+        }
+
+        main {
+            max-width: 800px;
+            margin: auto;
+        }
+
+        h1 {
+            font-size: 24px;
+        }
+
+        .test-label {
+            color: #b00020;
+            font-weight: bold;
+        }
+
+        button {
+            padding: 12px 20px;
+            margin: 5px 5px 5px 0;
+            font-size: 16px;
+            cursor: pointer;
+        }
+
+        .panel {
+            background: white;
+            border: 1px solid #ccc;
+            border-radius: 8px;
+            padding: 16px;
+            margin: 16px 0;
+        }
+
+        pre {
+            background: #181818;
+            color: #eee;
+            padding: 15px;
+            border-radius: 6px;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+            font-size: 14px;
+            line-height: 1.6;
+        }
+
+        #summary {
+            font-weight: bold;
+            margin-top: 15px;
+        }
+    </style>
+</head>
+<body>
+<main>
+
+    <div class="test-label">試験環境</div>
+
+    <h1>モバイルサイネージ</h1>
+    <h2>API接続試験</h2>
+
+    <div class="panel">
+        <p>長崎電気軌道の3種類のAPIへの接続を確認します。</p>
+        <p>自動更新は行いません。</p>
+
+        <button id="startButton">
+            接続試験開始
+        </button>
+
+        <button id="copyButton">
+            試験結果をコピー
+        </button>
+
+        <div id="summary">試験未実施</div>
+    </div>
+
+    <div class="panel">
+        <h3>試験結果</h3>
+        <pre id="log">接続試験開始ボタンを押してください。</pre>
+    </div>
+
+</main>
+
+<script>
+"use strict";
+
+const BASE_URL =
+    "https://www.naga-den-spmap.com/api/";
+
+const ENDPOINTS = [
+    "location_data",
+    "message",
+    "master"
+];
+
+const TIMEOUT_MS = 15000;
+
+const startButton =
+    document.getElementById("startButton");
+
+const copyButton =
+    document.getElementById("copyButton");
+
+const logElement =
+    document.getElementById("log");
+
+const summary =
+    document.getElementById("summary");
+
+let running = false;
+
+function addLog(message) {
+    const time = new Date().toLocaleTimeString(
+        "ja-JP",
+        {
+            hour12: false,
+            timeZone: "Asia/Tokyo"
+        }
+    );
+
+    logElement.textContent +=
+        "[" + time + "] " + message + "\n";
+}
+
+async function testApi(endpoint) {
+    const url = BASE_URL + endpoint;
+    const controller = new AbortController();
+
+    const timer = setTimeout(
+        () => controller.abort(),
+        TIMEOUT_MS
+    );
+
+    const startedAt = performance.now();
+
+    addLog("--------------------------------");
+    addLog("試験対象: " + endpoint);
+    addLog("接続先: " + url);
+
+    try {
+        const response = await fetch(url, {
+            method: "GET",
+            mode: "cors",
+            credentials: "omit",
+            cache: "no-store",
+            signal: controller.signal
+        });
+
+        addLog("HTTPステータス: " + response.status);
+
+        if (!response.ok) {
+            throw new Error(
+                "HTTPエラー: " + response.status
+            );
+        }
+
+        const rawText = await response.text();
+        const data = JSON.parse(rawText);
+
+        const elapsed = Math.round(
+            performance.now() - startedAt
+        );
+
+        const bytes = new TextEncoder()
+            .encode(rawText).length;
+
+        addLog("通信時間: " + elapsed + " ms");
+        addLog("取得サイズ: " + bytes + " bytes");
+        addLog("JSON解析: 正常");
+
+        if (Array.isArray(data)) {
+            addLog("データ形式: 配列");
+            addLog("要素数: " + data.length);
+        } else if (
+            data !== null &&
+            typeof data === "object"
+        ) {
+            addLog("データ形式: オブジェクト");
+            addLog(
+                "主要キー: " +
+                Object.keys(data).join(", ")
+            );
+        } else {
+            addLog("データ形式: " + typeof data);
+        }
+
+        addLog("判定: OK");
+
+        return true;
+
+    } catch (error) {
+        const elapsed = Math.round(
+            performance.now() - startedAt
+        );
+
+        addLog("通信時間: " + elapsed + " ms");
+
+        if (error.name === "AbortError") {
+            addLog("エラー: タイムアウト");
+        } else {
+            addLog("エラー: " + error.message);
+
+            if (error.name === "TypeError") {
+                addLog(
+                    "CORS制限またはネットワーク障害の可能性"
+                );
+            }
+        }
+
+        addLog("判定: NG");
+
+        return false;
+
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+async function runTests() {
+    if (running) {
+        return;
+    }
+
+    running = true;
+    startButton.disabled = true;
+    logElement.textContent = "";
+    summary.textContent = "試験実行中";
+
+    let success = 0;
+
+    try {
+        addLog("API接続試験開始");
+        addLog("実行元: " + location.origin);
+        addLog(
+            "HTTPS: " +
+            (location.protocol === "https:" ? "OK" : "NG")
+        );
+
+        for (const endpoint of ENDPOINTS) {
+            if (await testApi(endpoint)) {
+                success++;
+            }
+        }
+
+        addLog("--------------------------------");
+        addLog("API接続試験終了");
+        addLog(
+            "成功: " + success +
+            " / " + ENDPOINTS.length
+        );
+
+        if (success === ENDPOINTS.length) {
+            summary.textContent = "全3項目正常";
+            summary.style.color = "#087b30";
+            addLog("総合判定: 正常");
+        } else {
+            summary.textContent = "接続異常あり";
+            summary.style.color = "#b00020";
+            addLog("総合判定: 要調査");
+        }
+
+    } finally {
+        running = false;
+        startButton.disabled = false;
+    }
+}
+
+startButton.addEventListener("click", runTests);
+
+copyButton.addEventListener("click", async () => {
+    try {
+        await navigator.clipboard.writeText(
+            logElement.textContent
+        );
+
+        alert("試験結果をコピーしました。");
+
+    } catch (error) {
+        alert(
+            "コピーできませんでした。" +
+            "試験結果を手動で選択してコピーしてください。"
+        );
+    }
+});
+</script>
+</body>
+</html>
