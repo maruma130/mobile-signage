@@ -11,7 +11,7 @@ const TTL=600000;
 const STORAGE_KEY='mobile-signage.settings.v1';
 const DEFAULT=Object.freeze({stop:'27',directions:['upper','lower'],routes:[0,1,2,3,4,5],auto:true,interval:30,windows:[]});
 const defaults=()=>({...DEFAULT,directions:[...DEFAULT.directions],routes:[...DEFAULT.routes],windows:[]});
-const ABBR=Object.freeze({'スタジアムシティノース':'SCノース','スタジアムシティサウス':'SCサウス','メディカルセンター':'ﾒﾃﾞｨｶﾙC'});
+const ABBR=Object.freeze({'スタジアムシティノース':'SCノース','スタジアムシティサウス':'SCサウス','メディカルセンター':'ﾒﾃﾞｨｶﾙC','浜町アーケード':'浜町ｱｰｹｰﾄﾞ'});
 const abbreviation=name=>ABBR[name]||name;
 function validatePanel(s){
   if(!s||!C.stopList().some(x=>x.no===s.stop))throw Error('停留場を選択してください。');
@@ -46,6 +46,8 @@ function validateSettings(s){
   if(typeof s.auto!=='boolean')throw Error('自動更新設定が不正です。');
   if(!Number.isInteger(s.interval)||s.interval<10||s.interval>999)throw Error('更新間隔は10～999秒の整数を指定してください。');
   validateWindows(s.windows??[]);
+  if(s.animation!==undefined&&typeof s.animation!=='boolean')throw Error('演出設定が不正です。');
+  if(s.flapSpeed!==undefined&&(!Number.isInteger(s.flapSpeed)||s.flapSpeed<3||s.flapSpeed>10))throw Error('フラップ速度は3～10回／秒で指定してください。');
   return s;
 }
 function validateWindows(windows){
@@ -80,6 +82,8 @@ function loadSettings(storage){
     const settings={stop:parsed.stop??d.stop,directions:parsed.directions??d.directions,routes:parsed.routes??d.routes,auto:parsed.auto??d.auto,interval:parsed.interval??d.interval,windows:parsed.windows??d.windows};
     if(parsed.panels!==undefined){settings.panels=parsed.panels;validatePanels(settings.panels);Object.assign(settings,clonePanel(settings.panels[0]));}
     if(parsed.layout!==undefined)settings.layout=parsed.layout;
+    if(parsed.animation!==undefined)settings.animation=parsed.animation;
+    if(parsed.flapSpeed!==undefined)settings.flapSpeed=parsed.flapSpeed;
     return {settings:validateSettings(settings),warning:''};
   }catch{return {settings:defaults(),warning:'保存済み設定を読み込めなかったため初期設定を使用します。'};}
 }
@@ -237,7 +241,7 @@ function init(doc){
   const storage={getItem:k=>win.localStorage.getItem(k),setItem:(k,v)=>win.localStorage.setItem(k,v)};
   const saved=loadSettings(storage);
   let settings=saved.settings,storageWarning=saved.warning,source=null,failure='',pending=null,expiryTimer=null,selectingFile=false;
-  let loop;
+  let loop, motions=[], forceMotion=false;
   const online=()=>win.navigator.onLine!==false;
   function updateState(state){
     const text=state.snapshot?'再現中':!state.online?'通信なし':!state.visible?'休止中':state.busy?'更新中':state.paused?'休止中':!state.auto?'停止中':state.seconds===null?'':state.seconds+'秒';
@@ -280,6 +284,7 @@ function init(doc){
     const serviceClass='service '+(m.state==='stale'||problem?'error':normal?'':'warning');
     // パネル数が変わった時だけ枠と操作ボタンを作り直す。
     if(panelRoot.children.length!==list.length){
+      motions.forEach(m=>m?.dispose());motions=[];
       panelRoot.replaceChildren();
       list.forEach((_,i)=>{
         const panel=$('panel-template').content.firstElementChild.cloneNode(true);
@@ -292,12 +297,21 @@ function init(doc){
     list.forEach((v,i)=>{
       const panel=panelRoot.children[i],role=r=>panel.querySelector('[data-panel-role='+r+']');
       panel.setAttribute('aria-label',v.stopName+' 接近車両情報');
-      role('stop-title').textContent=v.stopName;role('updated').textContent=v.updated;
+      role('updated').textContent=v.updated;
       role('service-text').textContent=serviceText;role('service-text').className=serviceClass;
-      const board=role('board');board.replaceChildren();
-      for(const g of v.groups){const section=make('section',null,'direction');section.append(make('h3',g.label,'direction-title'));const row=make('div',null,'trains');for(const slot of g.slots)row.append(train(slot));section.append(row);board.append(section);}
-      if(!v.groups.length)board.append(make('p','選択方向の表示対象がありません。'));
+      const Motion=win.SignageMotion;
+      if((settings.animation??true)&&Motion){
+        if(!motions[i])motions[i]=Motion.createPanel(doc,panel);
+        motions[i].publish(v,{animate:!doc.hidden&&v.usable&&v.state!=='stale'&&!problem,force:forceMotion,flapSpeed:settings.flapSpeed??7});
+      }else{
+        if(motions[i]){motions[i].dispose();motions[i]=null;}
+        role('stop-title').textContent=v.stopName;
+        const board=role('board');board.replaceChildren();
+        for(const g of v.groups){const section=make('section',null,'direction');section.append(make('h3',g.label,'direction-title'));const row=make('div',null,'trains');for(const slot of g.slots)row.append(train(slot));section.append(row);board.append(section);}
+        if(!v.groups.length)board.append(make('p','選択方向の表示対象がありません。'));
+      }
     });
+    forceMotion=false;
     $('add-panel-main').disabled=list.length>=4;
     if(loop)updateState(loop.state());
     $('message-full').textContent=(failure?failure+'\n\n':'')+(source?raw+'\n\n取得時刻：'+m.updated:'運行情報を取得できません');
@@ -309,7 +323,7 @@ function init(doc){
     else if(m.state==='stale')status='情報が10分を超えて古いため、接近車両の表示を停止しました。';
     else if(failure)status=failure+(m.usable?' 最終取得情報を表示しています。':'');
     else if(source){status='API情報時刻 '+m.sourceTime+(source.warnings?.length?' ｜ '+source.warnings.join('・'):'');}
-    $('status').textContent=[status,storageWarning].filter(Boolean).join(' ｜ ');$('status').className='data-status '+(problem||m.state==='stale'?'error':m.paused||m.snapshot||storageWarning?'warning':'');
+    $('status').textContent=[status,storageWarning,(settings.animation??true)&&!win.SignageMotion?'演出プログラムが読み込めません':''].filter(Boolean).join(' ｜ ');$('status').className='data-status '+(problem||m.state==='stale'?'error':m.paused||m.snapshot||storageWarning?'warning':'');
     clearTimeout(expiryTimer);
     if(source?.mode==='live'&&m.usable){const end=Math.min(source.at,Date.parse(source.data.location_data.time))+TTL+1;expiryTimer=setTimeout(render,Math.max(1,end-Date.now()));}
   }
@@ -383,6 +397,7 @@ function init(doc){
     $('auto-refresh').checked=settings.auto;$('interval').value=String(settings.interval);
     $('interval').disabled=!settings.auto;
     draftWindows=settings.windows.map(w=>({...w}));drawWindows();
+    $('animation').checked=settings.animation??true;$('flap-speed').value=String(settings.flapSpeed??7);updateMotionForm();
     $('settings-error').textContent='';$('snapshot-error').textContent='';$('snapshot').value='';pending=null;
   }
   function openSettings(selected=-1,add=false){
@@ -395,6 +410,8 @@ function init(doc){
   $('add-panel').onclick=()=>{if(draftPanels.length<4){draftPanels=addPanel(draftPanels);drawEditors(draftPanels.length-1);}};
   for(const b of doc.querySelectorAll('[data-close]'))b.onclick=()=>{if(b.dataset.close==='settings-dialog'&&selectingFile)return;$(b.dataset.close).close();};
   $('auto-refresh').onchange=()=>{$('interval').disabled=!$('auto-refresh').checked;};
+  function updateMotionForm(){$('flap-speed').disabled=!$('animation').checked;$('flap-speed-label').textContent=$('flap-speed').value+'回／秒';}
+  $('animation').onchange=updateMotionForm;$('flap-speed').oninput=updateMotionForm;
   $('snapshot').onchange=async()=>{
     const f=$('snapshot').files[0];pending=null;$('snapshot-error').textContent='';if(!f)return;
     selectingFile=true;$('apply').disabled=true;
@@ -409,12 +426,12 @@ function init(doc){
       const auto=$('auto-refresh').checked, entered=Number($('interval').value);
       const interval=!auto&&(!Number.isInteger(entered)||entered<10||entered>999)?settings.interval:entered;
       const panels=draftPanels.map(clonePanel);validatePanels(panels);
-      const s=validateSettings({...clonePanel(panels[0]),panels,layout:$('layout').value,auto,interval,windows:draftWindows.map(w=>({...w}))});
+      const s=validateSettings({...clonePanel(panels[0]),panels,layout:$('layout').value,auto,interval,windows:draftWindows.map(w=>({...w})),animation:$('animation').checked,flapSpeed:Number($('flap-speed').value)});
       if(pending&&isBusy())throw Error('実データの取得が終わってから決定してください。');
       settings=s;storageWarning=saveSettings(storage,settings);
       if(pending){source=pending;failure='';pending=null;}
       loop.configure({auto:settings.auto,interval:settings.interval,snapshot:source?.mode==='snapshot',windows:settings.windows},{resume:true});
-      $('settings-dialog').close();render();
+      $('settings-dialog').close();forceMotion=settings.animation;render();
     }catch(err){$('settings-error').textContent=err.message;$('settings-error').scrollIntoView({block:'nearest'});}
   };
   let previousBusy=false,previousPaused=false;
@@ -426,10 +443,10 @@ function init(doc){
     if(previousBusy!==state.busy||changed){previousBusy=state.busy;render();}
   }});
   loop.configure({auto:settings.auto,interval:settings.interval,visible:!doc.hidden,online:online(),windows:settings.windows});
-  doc.addEventListener('visibilitychange',()=>{loop.configure({visible:!doc.hidden},{resume:true});if(!doc.hidden)render();});
+  doc.addEventListener('visibilitychange',()=>{loop.configure({visible:!doc.hidden},{resume:true});render();});
   win.addEventListener('offline',()=>{loop.configure({online:false});render();});
   win.addEventListener('online',()=>{loop.configure({online:true},{resume:true});render();});
-  win.addEventListener('pagehide',()=>loop.configure({visible:false}));
+  win.addEventListener('pagehide',()=>{loop.configure({visible:false});motions.forEach(m=>m?.dispose());motions=[];});
   win.addEventListener('pageshow',e=>{if(e.persisted){loop.configure({visible:!doc.hidden,online:online()},{resume:true});render();}});
   render();
   if(!doc.hidden&&online()&&!loop.state().paused)loop.start(true);
