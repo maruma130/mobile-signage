@@ -78,3 +78,14 @@ legend{font-weight:700;font-size:14px;margin:0 0 5px}
 #interval{display:block;width:112px;min-height:42px;border:1px solid #aab0b9;border-radius:5px;background:white;color:#18212a;padding:7px}
 #interval:disabled{background:#e4e7eb;color:#757c84}
 @media(max-width:350px){.controls{gap:3px}.countdown{font-size:10px;min-width:2em}.panel-button{padding-inline:3px}.updated{font-size:11px}}
+
+.pause-window{margin:12px 0 0;padding:10px;border:1px solid #c9ced5;border-radius:5px;display:grid;gap:7px}
+.pause-window-head{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.pause-window-head .check{min-height:30px;font-weight:650}
+.pause-delete{padding:4px 8px;border:1px solid #b5bbc2;border-radius:4px;background:white;color:#792c31;font-size:13px}
+.pause-times{display:grid;grid-template-columns:35px minmax(0,1fr);align-items:center;gap:7px}
+.pause-times label{font-size:13px;color:#43505e}
+.pause-time{display:flex;align-items:center;gap:5px}
+.pause-time select{height:36px;min-width:0;width:64px;border:1px solid #aab0b9;border-radius:4px;background:white;color:#18212a;font-size:15px}
+.pause-time select:disabled{background:#e4e7eb;color:#757c84}
+.add-pause{margin-top:10px;font-size:13px;min-height:36px}

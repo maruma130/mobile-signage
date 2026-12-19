@@ -9,8 +9,8 @@
 const BASE='https://www.naga-den-spmap.com/api/';
 const TTL=600000;
 const STORAGE_KEY='mobile-signage.settings.v1';
-const DEFAULT=Object.freeze({stop:'27',directions:['upper','lower'],routes:[0,1,2,3,4,5],auto:true,interval:30});
-const defaults=()=>({...DEFAULT,directions:[...DEFAULT.directions],routes:[...DEFAULT.routes]});
+const DEFAULT=Object.freeze({stop:'27',directions:['upper','lower'],routes:[0,1,2,3,4,5],auto:true,interval:30,windows:[]});
+const defaults=()=>({...DEFAULT,directions:[...DEFAULT.directions],routes:[...DEFAULT.routes],windows:[]});
 const ABBR=Object.freeze({'スタジアムシティノース':'SCノース','スタジアムシティサウス':'SCサウス','メディカルセンター':'ﾒﾃﾞｨｶﾙC'});
 const abbreviation=name=>ABBR[name]||name;
 function validateSettings(s){
@@ -20,7 +20,30 @@ function validateSettings(s){
   if(s.directions.some(d=>!['upper','lower'].includes(d))||s.routes.some(n=>![0,1,2,3,4,5].includes(n)))throw Error('設定値が不正です。');
   if(typeof s.auto!=='boolean')throw Error('自動更新設定が不正です。');
   if(!Number.isInteger(s.interval)||s.interval<10||s.interval>999)throw Error('更新間隔は10～999秒の整数を指定してください。');
+  validateWindows(s.windows??[]);
   return s;
+}
+function validateWindows(windows){
+  if(!Array.isArray(windows)||windows.length>10)throw Error('更新停止時間帯は10件までです。');
+  for(const w of windows){
+    if(!w||typeof w.enabled!=='boolean'||!Number.isInteger(w.start)||!Number.isInteger(w.end)||w.start<0||w.start>1439||w.end<0||w.end>1439)throw Error('更新停止時刻が不正です。');
+    if(w.enabled&&w.start===w.end)throw Error('更新停止時間帯の開始と終了は異なる時刻を指定してください。');
+  }
+  return windows;
+}
+const JST=9*60*60*1000, DAY=86400000, MINUTE=60000;
+function jstMinute(epoch){return Math.floor(((epoch+JST)%DAY+DAY)%DAY/MINUTE);}
+function isPaused(windows,epoch){
+  const m=jstMinute(epoch);
+  return (windows??[]).some(w=>w.enabled&&(w.start<w.end?m>=w.start&&m<w.end:m>=w.start||m<w.end));
+}
+function nextBoundary(windows,epoch){
+  const today=Math.floor((epoch+JST)/DAY)*DAY-JST;
+  let next=Infinity;
+  for(const w of windows??[])if(w.enabled)for(const minute of [w.start,w.end]){
+    let at=today+minute*MINUTE;if(at<=epoch)at+=DAY;next=Math.min(next,at);
+  }
+  return next;
 }
 function loadSettings(storage){
   try{
@@ -29,7 +52,7 @@ function loadSettings(storage){
     const parsed=JSON.parse(raw);
     if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw Error();
     const d=defaults();
-    const settings={stop:parsed.stop??d.stop,directions:parsed.directions??d.directions,routes:parsed.routes??d.routes,auto:parsed.auto??d.auto,interval:parsed.interval??d.interval};
+    const settings={stop:parsed.stop??d.stop,directions:parsed.directions??d.directions,routes:parsed.routes??d.routes,auto:parsed.auto??d.auto,interval:parsed.interval??d.interval,windows:parsed.windows??d.windows};
     return {settings:validateSettings(settings),warning:''};
   }catch{return {settings:defaults(),warning:'保存済み設定を読み込めなかったため初期設定を使用します。'};}
 }
@@ -40,59 +63,86 @@ function saveSettings(storage,settings){
 }
 // 一つの更新処理だけを走らせる。設定変更・非表示・オフライン・再現データへの切替に対応。
 function createUpdateLoop({request,onState=()=>{},clock=Date.now,setTimer=setTimeout,clearTimer=clearTimeout}){
-  let config={auto:true,interval:30,visible:true,online:true,snapshot:false};
-  let timer=null,deadline=null,active=null,queued=false,disposed=false;
+  let config={auto:true,interval:30,visible:true,online:true,snapshot:false,windows:[]};
+  let timer=null,boundaryTimer=null,deadline=null,active=null,activeManual=false,queued=false,disposed=false,paused=false;
   const eligible=()=>!disposed&&config.visible&&config.online;
-  const autoAllowed=()=>eligible()&&config.auto&&!config.snapshot;
+  const autoAllowed=()=>eligible()&&config.auto&&!config.snapshot&&!paused;
   function state(){
     const seconds=deadline===null?null:Math.max(0,Math.ceil((deadline-clock())/1000));
-    return {busy:!!active,seconds,deadline,online:config.online,visible:config.visible,auto:config.auto,snapshot:config.snapshot};
+    return {busy:!!active,seconds,deadline,online:config.online,visible:config.visible,auto:config.auto,snapshot:config.snapshot,paused};
   }
   function emit(){onState(state());}
   function clear(){if(timer!==null)clearTimer(timer);timer=null;deadline=null;}
+  function clearBoundary(){if(boundaryTimer!==null)clearTimer(boundaryTimer);boundaryTimer=null;}
+  function abort(){if(active)active.abort();queued=false;}
+  function syncPause(){
+    const next=isPaused(config.windows,clock()), previous=paused;
+    paused=next;
+    if(next&&!previous){clear();queued=false;if(active&&!activeManual)active.abort();}
+    return next!==previous;
+  }
+  function resumeAuto(){
+    if(!autoAllowed()){emit();return;}
+    if(active){if(active.signal.aborted)queued=true;emit();}
+    else start(false);
+  }
+  function armBoundary(){
+    clearBoundary();
+    if(disposed||!config.visible)return;
+    const at=nextBoundary(config.windows,clock());
+    // 停止境界で確実に切替。端末時刻変更にも60秒以内に追従。
+    if(Number.isFinite(at))boundaryTimer=setTimer(()=>{
+      boundaryTimer=null;
+      const was=paused,changed=syncPause();
+      if(changed){
+        if(was&&!paused)resumeAuto();
+        else emit();
+      }
+      armBoundary();
+    },Math.min(60000,Math.max(1,at-clock())));
+  }
   function pulse(){
+    if(syncPause())emit();
     if(!autoAllowed()||active||deadline===null){clear();emit();return;}
     const left=deadline-clock();
     if(left<=0){clear();start(false);return;}
     emit();timer=setTimer(pulse,Math.min(left,Math.max(1,left%1000||1000)));
   }
   function schedule(){
-    clear();
+    clear();syncPause();
     if(autoAllowed()&&!active){deadline=clock()+config.interval*1000;pulse();}
     else emit();
   }
-  function abort(){if(active)active.abort();queued=false;}
   function start(manual){
+    if(syncPause())emit();
     if(!eligible()||(!manual&&!autoAllowed()))return false;
     if(active)return false;
     clear();
     if(manual)config.snapshot=false;
-    const token=new AbortController();active=token;emit();
-    Promise.resolve().then(()=>{if(!token.signal.aborted)return request(token.signal);}).catch(()=>{}).finally(()=>{
+    const token=new AbortController();active=token;activeManual=manual;emit();
+    Promise.resolve().then(()=>{if(!token.signal.aborted)return request(token.signal,{manual,paused});}).catch(()=>{}).finally(()=>{
       if(active!==token)return;
-      active=null;
+      active=null;activeManual=false;
       if(disposed)return;
-      if(queued&&autoAllowed()){queued=false;start(false);}
+      const was=paused;syncPause();
+      if((queued||was&&!paused)&&autoAllowed()){queued=false;start(false);}
       else{queued=false;schedule();}
     });
     return true;
   }
   function configure(patch,{resume=false}={}){
-    const prev=config;
-    config={...config,...patch};
-    if(!Number.isInteger(config.interval)||config.interval<10||config.interval>999)throw Error('更新間隔が不正です。');
+    const prev=config,was=paused;
+    const next={...config,...patch};
+    if(!Number.isInteger(next.interval)||next.interval<10||next.interval>999)throw Error('更新間隔が不正です。');
+    validateWindows(next.windows);
+    config=next;syncPause();armBoundary();
     if(!eligible()||config.snapshot){clear();abort();emit();return;}
-    if(!config.auto){clear();queued=false;emit();return;}
-    // 非表示・オフラインからの復帰、または自動更新ON: 最新情報を1回取得。
-    if(resume&&(!prev.visible||!prev.online||!prev.auto)){
-      if(active){if(active.signal.aborted)queued=true;emit();}
-      else start(false);
-      return;
-    }
+    if(paused||!config.auto){clear();queued=false;emit();return;}
+    if(was&&!paused||resume&&(!prev.visible||!prev.online||!prev.auto)){resumeAuto();return;}
     if(prev.interval!==config.interval||prev.auto!==config.auto||prev.snapshot!==config.snapshot||prev.visible!==config.visible||prev.online!==config.online)schedule();
     else emit();
   }
-  function dispose(){disposed=true;clear();abort();}
+  function dispose(){disposed=true;clear();clearBoundary();abort();}
   return {start,configure,state,dispose};
 }
 function unpackSnapshot(raw){
@@ -106,16 +156,16 @@ function unpackSnapshot(raw){
 function blankData(now){
   return {location_data:{time:new Date(now).toISOString(),datas:{}},message:null,master:null};
 }
-function model(source,settings,now=Date.now(),failure=''){
+function model(source,settings,now=Date.now(),failure='',paused=false){
   validateSettings(settings);
   const hasData=!!source;
   const reference=source?.mode==='snapshot'?source.at:now;
   const stale=hasData&&source.mode==='live'&&(now-Date.parse(source.data.location_data.time)>TTL||now-source.at>TTL);
   const usable=hasData&&!stale;
   const result=C.build(usable?source.data:blankData(now),settings.stop,{now:usable?reference:now,directions:settings.directions,routes:settings.routes});
-  const state=stale?'stale':failure?'error':usable?'ready':'loading';
-  const emptyText=state==='stale'?'取得不可':state==='error'?(usable?'予定なし':'取得不可'):state==='loading'?'取得中':'予定なし';
-  return {state,usable,stopName:abbreviation(result.stopName),
+  const state=paused&&!usable?'paused':stale?'stale':failure?'error':usable?'ready':'loading';
+  const emptyText=state==='paused'?'更新停止中':state==='stale'?'取得不可':state==='error'?(usable?'予定なし':'取得不可'):state==='loading'?'取得中':'予定なし';
+  return {state,usable,paused,stopName:abbreviation(result.stopName),
     updated:hasData?C.hhmm(source.at):'--:--',
     message:hasData?String(source.data.message?.message||'運行情報を取得できません'):'運行情報を取得できません',
     snapshot:source?.mode==='snapshot',sourceTime:hasData?C.hhmm(Date.parse(source.data.location_data.time)):'--:--',
@@ -159,7 +209,7 @@ function init(doc){
   let loop;
   const online=()=>win.navigator.onLine!==false;
   function updateState(state){
-    const text=state.snapshot?'再現中':!state.online?'通信なし':!state.visible?'休止中':state.busy?'更新中':!state.auto?'停止中':state.seconds===null?'':state.seconds+'秒';
+    const text=state.snapshot?'再現中':!state.online?'通信なし':!state.visible?'休止中':state.busy?'更新中':state.paused?'休止中':!state.auto?'停止中':state.seconds===null?'':state.seconds+'秒';
     $('countdown').textContent=text;
     $('refresh').disabled=state.busy||!state.online||!state.visible;
   }
@@ -187,7 +237,7 @@ function init(doc){
   }
   function render(){
     const problem=!online()?'オフライン':failure;
-    const m=model(source,settings,Date.now(),problem);
+    const m=model(source,settings,Date.now(),problem,!!loop?.state().paused&&source?.mode!=='snapshot');
     $('stop-title').textContent=m.stopName;$('updated').textContent=m.updated;
     $('board').replaceChildren();
     for(const g of m.groups){const section=make('section',null,'direction');section.append(make('h3',g.label,'direction-title'));const row=make('div',null,'trains');for(const slot of g.slots)row.append(train(slot));section.append(row);$('board').append(section);}
@@ -196,17 +246,18 @@ function init(doc){
     const raw=source?m.message:'運行情報を取得できません';
     const japanese=raw.split(/\r?\n/).map(s=>s.replace(/[A-Za-z].*$/,'').trim()).filter(Boolean).join(' ')||raw;
     const normal=/平常|通常/.test(japanese);
-    $('service-text').textContent=m.state==='stale'?'取得情報が古くなっています':!online()?'オフライン':failure?'取得失敗':!source?'データ取得中':japanese;
+    $('service-text').textContent=m.state==='paused'?'更新停止時間帯':m.state==='stale'?'取得情報が古くなっています':!online()?'オフライン':failure?'取得失敗':!source?'データ取得中':japanese;
     $('service-text').className='service '+(m.state==='stale'||problem?'error':normal?'':'warning');
     $('message-full').textContent=(failure?failure+'\n\n':'')+(source?raw+'\n\n取得時刻：'+m.updated:'運行情報を取得できません');
     let status='';
     if(!online())status='オフラインです。'+(m.usable?' 最終取得情報を表示しています。':'');
     else if(isBusy())status='情報取得中…';
     else if(m.snapshot)status='保存データによる再現試験 ｜ 情報時刻 '+m.sourceTime;
+    else if(m.paused)status='更新停止時間帯です。'+(failure?' 手動更新に失敗しました。':m.usable?' 手動更新した情報を表示しています。':' 手動更新は可能です。');
     else if(m.state==='stale')status='情報が10分を超えて古いため、接近車両の表示を停止しました。';
     else if(failure)status=failure+(m.usable?' 最終取得情報を表示しています。':'');
     else if(source){status='API情報時刻 '+m.sourceTime+(source.warnings?.length?' ｜ '+source.warnings.join('・'):'');}
-    $('status').textContent=[status,storageWarning].filter(Boolean).join(' ｜ ');$('status').className='data-status '+(problem||m.state==='stale'?'error':m.snapshot||storageWarning?'warning':'');
+    $('status').textContent=[status,storageWarning].filter(Boolean).join(' ｜ ');$('status').className='data-status '+(problem||m.state==='stale'?'error':m.paused||m.snapshot||storageWarning?'warning':'');
     clearTimeout(expiryTimer);
     if(source?.mode==='live'&&m.usable){const end=Math.min(source.at,Date.parse(source.data.location_data.time))+TTL+1;expiryTimer=setTimeout(render,Math.max(1,end-Date.now()));}
   }
@@ -219,6 +270,32 @@ function init(doc){
     }catch(e){if(!signal.aborted)failure=e.message;}
     finally{render();}
   }
+  let draftWindows=[];
+  function drawWindows(){
+    const list=$('pause-windows');list.replaceChildren();
+    function component(w,key,part,disabled){
+      const select=make('select');
+      const current=part==='hour'?Math.floor(w[key]/60):w[key]%60;
+      select.setAttribute('aria-label',(key==='start'?'開始':'終了')+(part==='hour'?'時':'分'));
+      for(let i=0;i<(part==='hour'?24:60);i++){const o=make('option',String(i).padStart(2,'0'));o.value=String(i);select.append(o);}
+      select.value=String(current);select.disabled=disabled;
+      select.onchange=()=>{const value=Number(select.value);w[key]=part==='hour'?value*60+w[key]%60:Math.floor(w[key]/60)*60+value;};
+      return select;
+    }
+    draftWindows.forEach((w,i)=>{
+      const block=make('div',null,'pause-window'),head=make('div',null,'pause-window-head'),label=make('label',null,'check');
+      const input=make('input');input.type='checkbox';input.checked=w.enabled;input.onchange=()=>{w.enabled=input.checked;drawWindows();};
+      label.append(input,doc.createTextNode('時間帯 '+(i+1)));const del=make('button','削除','pause-delete');del.type='button';del.onclick=()=>{draftWindows.splice(i,1);drawWindows();};head.append(label,del);block.append(head);
+      const times=make('div',null,'pause-times');
+      for(const [key,labelText] of [['start','開始'],['end','終了']]){
+        const row=make('div',null,'pause-time');row.append(component(w,key,'hour',!w.enabled),doc.createTextNode('時'),component(w,key,'minute',!w.enabled),doc.createTextNode('分'));
+        times.append(make('span',labelText),row);
+      }
+      block.append(times);list.append(block);
+    });
+    $('add-pause').disabled=draftWindows.length>=10;
+  }
+  $('add-pause').onclick=()=>{if(draftWindows.length<10){draftWindows.push({enabled:true,start:60,end:300});drawWindows();}};
   function setForm(){
     const select=$('stop');select.replaceChildren();
     for(const s of C.stopList(source?.data?.master)){const o=make('option',s.name);o.value=s.no;select.append(o);}select.value=settings.stop;
@@ -226,6 +303,7 @@ function init(doc){
     for(const e of doc.querySelectorAll('[name=route]'))e.checked=settings.routes.includes(Number(e.value));
     $('auto-refresh').checked=settings.auto;$('interval').value=String(settings.interval);
     $('interval').disabled=!settings.auto;
+    draftWindows=settings.windows.map(w=>({...w}));drawWindows();
     $('settings-error').textContent='';$('snapshot-error').textContent='';$('snapshot').value='';pending=null;
   }
   const chosen=name=>Array.from(doc.querySelectorAll('input[name="'+name+'"]:checked'),e=>e.value);
@@ -247,26 +325,30 @@ function init(doc){
     try{
       const auto=$('auto-refresh').checked, entered=Number($('interval').value);
       const interval=!auto&&(!Number.isInteger(entered)||entered<10||entered>999)?settings.interval:entered;
-      const s=validateSettings({stop:$('stop').value,directions:chosen('direction'),routes:chosen('route').map(Number),auto,interval});
+      const s=validateSettings({stop:$('stop').value,directions:chosen('direction'),routes:chosen('route').map(Number),auto,interval,windows:draftWindows.map(w=>({...w}))});
       if(pending&&isBusy())throw Error('実データの取得が終わってから決定してください。');
       settings=s;storageWarning=saveSettings(storage,settings);
       if(pending){source=pending;failure='';pending=null;}
-      loop.configure({auto:settings.auto,interval:settings.interval,snapshot:source?.mode==='snapshot'},{resume:true});
+      loop.configure({auto:settings.auto,interval:settings.interval,snapshot:source?.mode==='snapshot',windows:settings.windows},{resume:true});
       $('settings-dialog').close();render();
     }catch(err){$('settings-error').textContent=err.message;}
   };
-  let previousBusy=false;
+  let previousBusy=false,previousPaused=false;
   loop=createUpdateLoop({request:refresh,onState:state=>{
-    updateState(state);if(previousBusy!==state.busy){previousBusy=state.busy;render();}
+    updateState(state);
+    const changed=previousPaused!==state.paused;
+    if(changed&&state.paused&&source?.mode!=='snapshot'){source=null;failure='';}
+    previousPaused=state.paused;
+    if(previousBusy!==state.busy||changed){previousBusy=state.busy;render();}
   }});
-  loop.configure({auto:settings.auto,interval:settings.interval,visible:!doc.hidden,online:online()});
+  loop.configure({auto:settings.auto,interval:settings.interval,visible:!doc.hidden,online:online(),windows:settings.windows});
   doc.addEventListener('visibilitychange',()=>{loop.configure({visible:!doc.hidden},{resume:true});if(!doc.hidden)render();});
   win.addEventListener('offline',()=>{loop.configure({online:false});render();});
   win.addEventListener('online',()=>{loop.configure({online:true},{resume:true});render();});
   win.addEventListener('pagehide',()=>loop.configure({visible:false}));
   win.addEventListener('pageshow',e=>{if(e.persisted){loop.configure({visible:!doc.hidden,online:online()},{resume:true});render();}});
   render();
-  if(!doc.hidden&&online())loop.start(true);
+  if(!doc.hidden&&online()&&!loop.state().paused)loop.start(true);
 }
-return {init,model,validateSettings,unpackSnapshot,fetchData,abbreviation,loadSettings,saveSettings,createUpdateLoop,DEFAULT,STORAGE_KEY};
+return {init,model,validateSettings,unpackSnapshot,fetchData,abbreviation,loadSettings,saveSettings,createUpdateLoop,validateWindows,isPaused,nextBoundary,jstMinute,DEFAULT,STORAGE_KEY};
 });

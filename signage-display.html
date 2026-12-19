@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark">
 <title>モバイルサイネージ</title>
-<link rel="stylesheet" href="signage-display.css?v=0.1.2">
+<link rel="stylesheet" href="signage-display.css?v=0.1.3">
 <script defer src="signage-core.js"></script>
-<script defer src="signage-display.js?v=0.1.2"></script>
+<script defer src="signage-display.js?v=0.1.3"></script>
 </head>
 <body>
 <main class="app">
@@ -48,6 +48,12 @@
       <label class="field-label" for="interval">更新間隔（秒）</label>
       <input type="number" id="interval" min="10" max="999" step="1" inputmode="numeric" value="30">
       <p class="help">10～999秒（初期値30秒）。自動更新OFFでも更新ボタンで取得できます。ページが非表示の間、自動更新は休止します。</p>
+    </section>
+    <section class="settings-section">
+      <h3>更新停止時間帯</h3>
+      <p class="help">日本時間（毎日）。指定した時間帯は自動更新を停止して車両情報を消去します。手動更新は可能です。日付をまたぐ時間帯も設定できます。</p>
+      <div id="pause-windows"></div>
+      <button type="button" id="add-pause" class="secondary add-pause">＋ 時間帯を追加</button>
     </section>
     <section class="settings-section">
       <h3>表示内容の設定</h3>
