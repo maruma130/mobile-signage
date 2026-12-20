@@ -46,14 +46,17 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 .direction+.direction{margin-top:21px}
 .direction-title{font-size:clamp(18px,5.25cqi,28.5px);padding:4px 7px;margin:0 0 7px;background:var(--direction-bg);color:var(--direction-text);font-weight:750;line-height:1.35;overflow-wrap:anywhere}
 .trains{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(4px,1.6cqi,13px)}
-.train{min-width:0;display:flex;flex-direction:column;gap:4px;padding:2px 0 6px}
-.train-time{min-height:1.22em;line-height:1.22;font-size:clamp(23px,7.4cqi,46px);font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.015em;white-space:nowrap}
-.train-time.word{font-size:clamp(18px,5.55cqi,33px);min-height:calc(clamp(23px,7.4cqi,46px)*1.22);display:flex;align-items:center}
-.destination{display:flex;align-items:center;gap:4px;background:white;color:#151515;border-radius:3px;min-height:2.3em;padding:3px 4px;font-size:clamp(12px,4.15cqi,24px);font-weight:750;line-height:1.15;min-width:0}
-.destination-name{min-width:0;overflow-wrap:anywhere}
+.train{min-width:0;display:flex;flex-direction:column;gap:4px;padding:2px 0 6px;--plain-time-height:clamp(29px,9.2cqi,57px);--plain-destination-height:clamp(27.6px,9.545cqi,55.2px)}
+/* Align all four rows, regardless of the content of each of the three vehicles. */
+.train>*{flex:none;min-width:0}
+.train-time{display:flex;align-items:center;height:var(--plain-time-height);min-height:0;overflow:hidden;line-height:1.1;font-size:clamp(23px,7.4cqi,46px);font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.015em;white-space:nowrap}
+.train-time.word{font-size:clamp(18px,5.55cqi,33px)}
+.destination{display:flex;align-items:center;gap:4px;background:white;color:#151515;border-radius:3px;height:var(--plain-destination-height);min-height:0;padding:3px 4px;font-size:clamp(12px,4.15cqi,24px);font-weight:750;line-height:1.15;min-width:0;overflow:hidden}
+.destination-name{flex:1 1 0;container-type:inline-size;min-width:0;display:flex;align-items:center;overflow:hidden}
+.destination-label{min-width:0;font-size:min(1em,calc(96cqi / var(--glyph-units,1)));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .route-chip{display:inline-flex;align-items:center;justify-content:center;flex:none;min-width:1.35em;height:1.35em;line-height:1;border-radius:2px;font-weight:800;padding:0 2px}
 .route-1{background:#1565c0;color:white}.route-2{background:#fff;color:#222;border:1px solid #777}.route-3{background:#d32f2f;color:#fff}.route-4{background:#fbc02d;color:#222}.route-5{background:#16843d;color:#fff}
-.destination.empty{background:#000;color:#cdd1d7;font-weight:500;font-size:clamp(11px,3.55cqi,17px);min-height:calc(clamp(12px,4.15cqi,24px)*2.3);border:1px solid #252525}
+.destination.empty{background:#000;color:#cdd1d7;font-weight:500;font-size:clamp(11px,3.55cqi,17px);border:1px solid #252525;overflow-wrap:anywhere}
 .train-info{min-height:1.5em;display:flex;align-items:center;gap:5px;font-size:clamp(13px,4.1cqi,23px);font-weight:650;white-space:nowrap;font-variant-numeric:tabular-nums}
 .car-number{white-space:pre}.car-suffix{font-size:.8em;letter-spacing:0}
 .wheelchair{width:1.22em;height:1.22em;display:inline-flex;justify-content:center;align-items:center;color:white;border-radius:2px;border:1px solid #7a7d80;flex:none}
@@ -101,6 +104,7 @@ legend{font-weight:700;font-size:14px;margin:0 0 5px}
 .pause-time select{height:36px;min-width:0;width:64px;border:1px solid #aab0b9;border-radius:4px;background:white;color:#18212a;font-size:15px}
 .pause-time select:disabled{background:#e4e7eb;color:#757c84}
 .add-pause{margin-top:10px;font-size:13px;min-height:36px}
+#add-pause:disabled{cursor:default}
 
 .app-heading-actions{display:flex;gap:10px;align-items:center}
 .app-heading-actions .panel-button{font-size:20px;line-height:1;min-width:34px;justify-content:center}
@@ -139,7 +143,7 @@ legend{font-weight:700;font-size:14px;margin:0 0 5px}
 .moving-top{z-index:3}.moving-bottom{z-index:4;transform:rotateX(90deg)}
 .station-flap{height:1.55em;min-width:0;width:min(12em,100%);container-type:inline-size}
 .station-flap .flap-glyph{justify-content:flex-start;padding-left:2px}
-.motion-time{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) .38em repeat(2,minmax(0,1fr));gap:1px;align-items:center;width:min(100%,3.7em);font-size:clamp(18px,7.1cqi,43px);line-height:1;font-variant-numeric:tabular-nums;font-weight:700}
+.motion-time{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) .38em repeat(2,minmax(0,1fr));gap:1px;align-items:center;width:min(100%,3.7em);height:1.34em;min-height:0;font-size:clamp(18px,7.1cqi,43px);line-height:1;font-variant-numeric:tabular-nums;font-weight:700}
 .motion-time .digit{height:1.34em}
 .fixed-colon{display:flex;justify-content:center;align-items:center;height:1.34em}
 .roll-window{height:clamp(27px,8.2cqi,52px);position:relative;overflow:hidden;background:#fff;border-radius:4px;border:1px solid #777;font-size:clamp(12px,4.3cqi,26px);line-height:1;min-width:0}
@@ -212,7 +216,7 @@ a.panel-button{text-decoration:none}
 .location-caption,.car-caption{width:3em;font-size:clamp(8px,9cqi,17px);line-height:1;white-space:nowrap;color:var(--white)}
 .car-caption{text-align:right}
 .train-location .location-flap,.train-location .location{
- container-type:inline-size;min-width:0;width:100%;
+ container-type:inline-size;min-width:0;width:100%;min-height:0;
  font-size:var(--detail-size);height:var(--detail-height)
 }
 .station-flap .flap-glyph{font-size:min(1em,calc(96cqi / var(--glyph-units,1)))}
@@ -235,13 +239,13 @@ a.panel-button{text-decoration:none}
  font-size:min(1em,calc(94cqi / var(--glyph-units,1)))
 }
 .train-bottom .motion-car{
- width:100%;min-width:0;font-size:var(--detail-size);
+ width:100%;min-width:0;height:var(--detail-height);min-height:0;font-size:var(--detail-size);
  gap:1px;grid-template-columns:repeat(4,minmax(0,1fr)) .76em 1.18em
 }
 .train-bottom .motion-car .digit,.train-bottom .motion-wheel{height:var(--detail-height)}
 .train-bottom .train-info{
  display:flex;justify-content:space-between;min-width:0;width:100%;gap:1px;
- font-size:var(--detail-size);min-height:var(--detail-height);
+ font-size:var(--detail-size);height:var(--detail-height);min-height:0;
  font-weight:650
 }
 .train-bottom .car-number{min-width:0;flex:0 1 auto}
@@ -255,6 +259,7 @@ a.panel-button{text-decoration:none}
 .app-heading-actions,.app-toolbar{display:flex;align-items:center;gap:clamp(3px,1.1vw,9px);flex-wrap:nowrap}
 .app-heading-actions{justify-content:flex-end;margin-left:auto}
 .app-toolbar{margin-bottom:12px}
+#search-main .search-icon{width:.9em;height:.9em;flex:none;display:block}
 .app-heading-actions .panel-button,.app-toolbar .panel-button,.service-row .detail-button{font-size:clamp(14px,3.75vw,19px);line-height:1.2;min-height:34px;padding:4px clamp(4px,1.25vw,9px);flex:none}
 .app-heading-actions .fullscreen-button{width:34px;min-width:34px;justify-content:center}
 .fullscreen-button svg{width:20px;height:20px}
@@ -287,7 +292,7 @@ a.panel-button{text-decoration:none}
 <body>
 <main class="app">
   <header class="app-heading">
-    <div class="app-brand"><h1>モバイルサイネージ</h1><span class="test-label">試験環境 v0.2.11</span></div>
+    <div class="app-brand"><h1>モバイルサイネージ</h1><span class="test-label">試験環境 v0.2.13</span></div>
     <div class="app-heading-actions">
       <button id="settings-main" type="button" class="panel-button header-text-button">設定 <span aria-hidden="true">≡</span></button>
       <button id="fullscreen-main" type="button" class="panel-button fullscreen-button" aria-label="全画面表示" title="全画面表示" hidden>
@@ -299,7 +304,7 @@ a.panel-button{text-decoration:none}
   <div class="app-toolbar" aria-label="共通操作">
     <button id="refresh-main" type="button" class="panel-button header-text-button">更新 <span aria-hidden="true">↻</span></button>
     <span id="countdown-main" class="countdown" aria-label="次回更新までの時間"></span>
-    <button id="search-main" type="button" class="panel-button header-text-button">車号検索</button>
+    <button id="search-main" type="button" class="panel-button header-text-button">車号検索 <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg></button>
     <button id="network-main" type="button" class="panel-button header-text-button">全線</button>
     <div class="updated"><span id="updated-main">--:--</span><span class="updated-label">更新</span></div>
   </div>
@@ -360,7 +365,7 @@ a.panel-button{text-decoration:none}
     </section>
     <section class="settings-section">
       <h3>更新停止時間帯</h3>
-      <p class="help">日本時間（毎日）。指定した時間帯は自動更新を停止して車両情報を消去します。手動更新は可能です。日付をまたぐ時間帯も設定できます。</p>
+      <p class="help">日本時間（毎日）。指定した時間帯は自動更新を停止して車両情報を消去します。手動更新は可能です。日付をまたぐ時間帯も設定できます。最大3件まで設定できます。</p>
       <div id="pause-windows"></div>
       <button type="button" id="add-pause" class="secondary add-pause">＋ 時間帯を追加</button>
     </section>
@@ -2014,7 +2019,7 @@ return {MAX_ACCURACY,INTERVALS,DEFAULT_MINUTES,distance,choose,requestPosition,c
 
 </script>
 <script>
-/* モバイルサイネージ v0.2.11 — 表示、更新、設定。 */
+/* モバイルサイネージ v0.2.13 — 表示、更新、設定。 */
 (function(root,factory){
   const C=typeof module==='object'&&module.exports?require('./signage-core.js'):root.SignageCore;
   const L=typeof module==='object'&&module.exports?require('./signage-location.js'):root.SignageLocation;
@@ -2029,6 +2034,7 @@ const TTL=600000;
 const STORAGE_KEY='mobile-signage.settings.v1';
 const UPDATE_INTERVAL=Object.freeze({min:10,max:999,initial:30});
 const MANUAL_COOLDOWN_MS=10000;
+const MAX_PAUSE_WINDOWS=3;
 const validInterval=n=>Number.isInteger(n)&&n>=UPDATE_INTERVAL.min&&n<=UPDATE_INTERVAL.max;
 const clampInterval=n=>Math.max(UPDATE_INTERVAL.min,Math.min(UPDATE_INTERVAL.max,n));
 const DEFAULT=Object.freeze({stop:'27',directions:['upper','lower'],routes:[0,1,2,3,4,5],auto:true,interval:clampInterval(UPDATE_INTERVAL.initial),windows:[],animation:true,flapSpeed:7,effects:false,autoSound:false,buttonSound:false,volume:30,nearestAuto:false,nearestManual:false,mergeCityHall:true,locationMinutes:10});
@@ -2100,7 +2106,7 @@ function validateSettings(s){
   return s;
 }
 function validateWindows(windows){
-  if(!Array.isArray(windows)||windows.length>10)throw Error('更新停止時間帯は10件までです。');
+  if(!Array.isArray(windows)||windows.length>MAX_PAUSE_WINDOWS)throw Error('更新停止時間帯は'+MAX_PAUSE_WINDOWS+'件までです。');
   for(const w of windows){
     if(!w||typeof w.enabled!=='boolean'||!Number.isInteger(w.start)||!Number.isInteger(w.end)||w.start<0||w.start>1439||w.end<0||w.end>1439)throw Error('更新停止時刻が不正です。');
     if(w.enabled&&w.start===w.end)throw Error('更新停止時間帯の開始と終了は異なる時刻を指定してください。');
@@ -2129,12 +2135,14 @@ function loadSettings(storage){
     if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw Error();
     const d=defaults();
     const settings={...d,stop:parsed.stop??d.stop,directions:parsed.directions??d.directions,routes:parsed.routes??d.routes,auto:parsed.auto??d.auto,interval:Number.isInteger(parsed.interval)?clampInterval(parsed.interval):d.interval,windows:parsed.windows??d.windows};
+    const reduced=Array.isArray(settings.windows)&&settings.windows.length>MAX_PAUSE_WINDOWS;
+    if(reduced)settings.windows=settings.windows.slice(0,MAX_PAUSE_WINDOWS);
     if(parsed.panels!==undefined){settings.panels=parsed.panels;validatePanels(settings.panels);Object.assign(settings,clonePanel(settings.panels[0]));}
     if(parsed.layout!==undefined)settings.layout=parsed.layout;
     if(parsed.animation!==undefined)settings.animation=parsed.animation;
     if(parsed.flapSpeed!==undefined)settings.flapSpeed=parsed.flapSpeed;
     for(const k of ['effects','autoSound','buttonSound','volume','nearestAuto','nearestManual','mergeCityHall','locationMinutes'])if(parsed[k]!==undefined)settings[k]=parsed[k];
-    return {settings:validateSettings(settings),warning:''};
+    return {settings:validateSettings(settings),warning:reduced?'更新停止時間帯は最大'+MAX_PAUSE_WINDOWS+'件に変更されました。先頭'+MAX_PAUSE_WINDOWS+'件を使用します。設定をご確認ください。':''};
   }catch{return {settings:defaults(),warning:'保存済み設定を読み込めなかったため初期設定を使用します。'};}
 }
 // Valid URL overrides are session-local. A station/direction link opens a single stop.
@@ -2362,7 +2370,9 @@ function plainTrain(doc,make,wheel,slot){
     else time.textContent=parts.text;
     const dest=make('div',null,'destination');
     if(slot.course)dest.append(make('span',String(slot.course),'route-chip route-'+slot.course));
-    dest.append(make('span',slot.destination,'destination-name'));
+    const destination=make('span',null,'destination-name'),destinationLabel=make('span',slot.destination,'destination-label');
+    destinationLabel.style.setProperty('--glyph-units',String(labelUnits(slot.destination)));
+    destination.append(destinationLabel);dest.append(destination);
     const info=make('div',null,'train-info');
     const number=make('span',null,'car-number');number.append(doc.createTextNode(String(slot.trainNo).padStart(4,' ')),make('span','号','car-suffix'));info.append(number);
     if(slot.lowFloor)info.append(wheel());
@@ -2554,9 +2564,9 @@ function init(doc){
       }
       block.append(times);list.append(block);
     });
-    $('add-pause').disabled=draftWindows.length>=10;
+    $('add-pause').disabled=draftWindows.length>=MAX_PAUSE_WINDOWS;
   }
-  $('add-pause').onclick=()=>{if(draftWindows.length<10){draftWindows.push({enabled:true,start:60,end:300});drawWindows();}};
+  $('add-pause').onclick=()=>{if(draftWindows.length<MAX_PAUSE_WINDOWS){draftWindows.push({enabled:true,start:60,end:300});drawWindows();}};
   let draftPanels=[];
   function drawEditors(selected=-1){
     const root=$('panel-editors');root.replaceChildren();
@@ -2712,7 +2722,7 @@ function init(doc){
   render();
   if(!doc.hidden&&online()&&!loop.state().paused)loop.start(true);
 }
-return {init,plainTrain,showStationChoices,model,models,labelUnits,isSmartphone,deviceSettings,deviceStorage,applyUrlSettings,saveSessionSettings,displayTimeParts,normalizeTrainNo,searchVehicle,fullscreenControl,NETWORK_URL,validateSettings,getPanels,validatePanels,addPanel,unpackSnapshot,fetchData,abbreviation,loadSettings,saveSettings,createUpdateLoop,validateWindows,isPaused,nextBoundary,jstMinute,DEFAULT,UPDATE_INTERVAL,MANUAL_COOLDOWN_MS,STORAGE_KEY};
+return {init,plainTrain,showStationChoices,model,models,labelUnits,isSmartphone,deviceSettings,deviceStorage,applyUrlSettings,saveSessionSettings,displayTimeParts,normalizeTrainNo,searchVehicle,fullscreenControl,NETWORK_URL,validateSettings,getPanels,validatePanels,addPanel,unpackSnapshot,fetchData,abbreviation,loadSettings,saveSettings,createUpdateLoop,validateWindows,isPaused,nextBoundary,jstMinute,DEFAULT,UPDATE_INTERVAL,MANUAL_COOLDOWN_MS,MAX_PAUSE_WINDOWS,STORAGE_KEY};
 });
 
 </script>
