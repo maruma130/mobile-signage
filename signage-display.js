@@ -39,6 +39,26 @@ function validatePanels(panels){
   return panels;
 }
 const clonePanel=p=>({stop:p.stop,directions:[...p.directions],routes:[...p.routes]});
+// Device class, not browser viewport width. Keep the decision for this page.
+function isSmartphone(nav={},screen={}){
+  const ua=String(nav.userAgent??''),data=nav.userAgentData;
+  if(/iPad|Tablet|Kindle|Silk|PlayBook/i.test(ua))return false;
+  if(/iPhone|iPod|Windows Phone|BlackBerry|BB10/i.test(ua)||data?.mobile===true)return true;
+  if(/Android/i.test(ua)&&/Mobile/i.test(ua))return true;
+  const side=Math.min(Number(screen.width),Number(screen.height));
+  return /Android|Macintosh|Linux/i.test(ua+' '+(data?.platform??''))&&Number(nav.maxTouchPoints)>1&&Number.isFinite(side)&&side>0&&side<600;
+}
+function deviceSettings(settings,phone=false){
+  if(!phone)return settings;
+  const panel=clonePanel(getPanels(settings)[0]);
+  return validateSettings({...settings,...clonePanel(panel),panels:[panel],layout:'auto'});
+}
+function deviceStorage(storage,phone=false){
+  // Preserve older desktop/multi-panel preferences. On first phone use,
+  // inherit the old settings and subsequently save to a phone-specific key.
+  if(!phone)return storage;
+  return {getItem:k=>storage.getItem(k+'.phone')??storage.getItem(k),setItem:(k,v)=>storage.setItem(k+'.phone',v)};
+}
 function addPanel(panels){
   if(panels.length>=4)throw Error('パネルは最大4件です。');
   const used=new Set(panels.map(p=>p.stop));
@@ -303,11 +323,20 @@ function init(doc){
   const $=id=>doc.getElementById(id);
   if(!C){$('status').textContent='車両判定プログラムが読み込めません。';return;}
   const win=doc.defaultView;
-  const storage={getItem:k=>win.localStorage.getItem(k),setItem:(k,v)=>win.localStorage.setItem(k,v)};
+  const phoneMode=isSmartphone(win.navigator,win.screen);
+  const storage=deviceStorage({getItem:k=>win.localStorage.getItem(k),setItem:(k,v)=>win.localStorage.setItem(k,v)},phoneMode);
   const saved=loadSettings(storage),urlSettings=applyUrlSettings(saved.settings,win.location.search);
   const temporarySettings=urlSettings.temporary;
-  let settings=urlSettings.settings,storageWarning=saved.warning,source=null,failure='',pending=null,expiryTimer=null,selectingFile=false;
+  let settings=deviceSettings(urlSettings.settings,phoneMode),storageWarning=saved.warning,source=null,failure='',pending=null,expiryTimer=null,selectingFile=false;
   let loop, motions=[], forceMotion=false, interacted=false, locator=null,searchQuery='',navigating=false;
+  if(phoneMode){
+    $('station-settings-heading').textContent='停留場設定';
+    $('panel-layout-settings').hidden=true;$('layout').disabled=true;
+    $('add-panel').hidden=true;$('add-panel').disabled=true;$('panel-settings-help').hidden=true;
+    $('location-settings-heading').textContent='位置情報設定';
+    $('manual-nearest-label').textContent='手動更新時に最寄り停留場を設定';
+    $('location-settings-help').textContent='取得精度100m以内かつ候補を十分に区別できる場合のみ変更します。取得失敗時は現在の停留場を維持します。更新停止時間帯・ページ非表示中は自動取得を停止します。';
+  }
   const sound=win.SignageSound?.createEngine({
     audioContext:()=>{const Ac=win.AudioContext||win.webkitAudioContext;return Ac?new Ac():null;},
     fetcher:file=>win.fetch(file,{cache:'force-cache',credentials:'same-origin'}),
@@ -324,7 +353,7 @@ function init(doc){
     const node=$('location-status');if(!node)return;
     node.hidden=!(settings.nearestAuto||settings.nearestManual);
     const a=Number.isFinite(r.accuracy)?'（精度 約'+Math.round(r.accuracy)+'m）':'';
-    const phrases={fetching:'取得中…',invalid:'位置情報が不正のため現在の停留場を維持',accuracy:'精度不足のため現在の停留場を維持',master:'停留場マスター不足のため現在の停留場を維持',ambiguous:'候補を十分に区別できないため現在の停留場を維持',duplicate:'他パネルと重複するため現在の停留場を維持',same:'最寄り停留場は変更なし',switch:'パネル１を '+(r.candidate?.name??'最寄り停留場')+' に変更',failure:(r.message??'取得失敗')+'（現在の停留場を維持）',idle:'待機中',paused:'自動取得休止中'};
+    const phrases={fetching:'取得中…',invalid:'位置情報が不正のため現在の停留場を維持',accuracy:'精度不足のため現在の停留場を維持',master:'停留場マスター不足のため現在の停留場を維持',ambiguous:'候補を十分に区別できないため現在の停留場を維持',duplicate:'他パネルと重複するため現在の停留場を維持',same:'最寄り停留場は変更なし',switch:(phoneMode?'表示停留場を ':'パネル１を ')+(r.candidate?.name??'最寄り停留場')+' に変更',failure:(r.message??'取得失敗')+'（現在の停留場を維持）',idle:'待機中',paused:'自動取得休止中'};
     node.textContent='位置情報：'+(phrases[r.reason]??'待機中')+a;
   }
   function syncLocation(reset=false){
@@ -430,8 +459,7 @@ function init(doc){
       }
     });
     forceMotion=false;
-    $('add-panel-main').disabled=list.length>=4;
-    if(loop)updateState(loop.state());
+      if(loop)updateState(loop.state());
     $('message-full').textContent=(failure?failure+'\n\n':'')+(source?raw+'\n\n取得時刻：'+m.updated:'運行情報を取得できません');
     let status='';
     if(!online())status='オフラインです。'+(m.usable?' 最終取得情報を表示しています。':'');
@@ -488,6 +516,7 @@ function init(doc){
     const root=$('panel-editors');root.replaceChildren();
     draftPanels.forEach((p,i)=>{
       const box=make('section',null,'panel-editor'+(selected===i?' selected':''));
+      if(!phoneMode){
       const head=make('div',null,'panel-editor-head'),actions=make('div',null,'panel-editor-actions');
       head.append(make('h4','パネル '+(i+1)));
       const control=(text,label,disabled,action,cls)=>{
@@ -497,7 +526,8 @@ function init(doc){
       control('↓','パネルを下に移動',i===draftPanels.length-1,()=>{[draftPanels[i+1],draftPanels[i]]=[draftPanels[i],draftPanels[i+1]];drawEditors(i+1);});
       control('削除','パネル '+(i+1)+' を削除',draftPanels.length===1,()=>{draftPanels.splice(i,1);drawEditors();},'delete-panel');
       head.append(actions);box.append(head);
-      const select=make('select');select.setAttribute('aria-label','パネル '+(i+1)+' 表示停留場手動設定');
+      }
+      const select=make('select');select.setAttribute('aria-label',(phoneMode?'':'パネル '+(i+1)+' ')+'表示停留場手動設定');
       for(const s of C.stopList(source?.data?.master)){const o=make('option',s.name);o.value=s.no;select.append(o);}
       select.value=p.stop;select.onchange=()=>{p.stop=select.value;};
       box.append(make('p','表示停留場手動設定','field-label'),select,make('p','表示内容の設定','section-label'));
@@ -510,10 +540,10 @@ function init(doc){
       const fs=make('fieldset'),grid=make('div',null,'route-options');fs.append(make('legend','系統フィルター'));
       for(const r of [1,2,3,4,5,0])grid.append(check(r,'routes',r?'号系統':'系統番号なし',r>0));fs.append(grid);box.append(fs);root.append(box);
     });
-    $('add-panel').disabled=draftPanels.length>=4;
+    $('add-panel').disabled=phoneMode||draftPanels.length>=4;
   }
   function setForm(selected=-1){
-    draftPanels=getPanels(settings).map(clonePanel);
+    draftPanels=getPanels(settings).slice(0,phoneMode?1:4).map(clonePanel);
     $('layout').value=settings.layout??'auto';drawEditors(selected);
     $('auto-refresh').checked=settings.auto;$('interval').value=String(settings.interval);
     $('interval').disabled=!settings.auto;
@@ -525,13 +555,11 @@ function init(doc){
     $('location-minutes').value=String(settings.locationMinutes??10);$('merge-cityhall').checked=settings.mergeCityHall??true;updateLocationForm();
     $('settings-error').textContent='';$('snapshot-error').textContent='';$('snapshot').value='';pending=null;
   }
-  function openSettings(selected=-1,add=false){
+  function openSettings(selected=-1){
     setForm(selected);
-    if(add&&draftPanels.length<4){draftPanels=addPanel(draftPanels);selected=draftPanels.length-1;drawEditors(selected);}
     $('settings-dialog').showModal();syncLocation();
-    if(selected>=0&&$('panel-editors').children[selected])$('panel-editors').children[selected].scrollIntoView({block:'nearest'});
+    if(!phoneMode&&selected>=0&&$('panel-editors').children[selected])$('panel-editors').children[selected].scrollIntoView({block:'nearest'});
   }
-  $('add-panel-main').onclick=()=>{sound?.beep();openSettings(-1,true);};
   // Opening the original site uses the same tab; pagehide stops updates, and
   // pageshow already resumes the normal foreground update loop.
   $('network-main').onclick=async()=>{
@@ -580,7 +608,7 @@ function init(doc){
     $('search-number').focus();$('search-number').select();
   };
   $('search-form').onsubmit=e=>{e.preventDefault();sound?.beep();searchQuery=$('search-number').value;updateSearch();};
-  $('add-panel').onclick=()=>{if(draftPanels.length<4){draftPanels=addPanel(draftPanels);drawEditors(draftPanels.length-1);}};
+  $('add-panel').onclick=()=>{if(!phoneMode&&draftPanels.length<4){sound?.beep();draftPanels=addPanel(draftPanels);drawEditors(draftPanels.length-1);}};
   for(const b of doc.querySelectorAll('[data-close]'))b.onclick=()=>{if(b.dataset.close==='settings-dialog'&&selectingFile)return;$(b.dataset.close).close();};
   function updateLocationForm(){
     $('location-minutes').disabled=!$('nearest-auto').checked;
@@ -608,8 +636,8 @@ function init(doc){
     try{
       const auto=$('auto-refresh').checked, entered=Number($('interval').value);
       const interval=!auto&&(!Number.isInteger(entered)||entered<10||entered>999)?settings.interval:entered;
-      const panels=draftPanels.map(clonePanel);validatePanels(panels);
-      const s=validateSettings({...clonePanel(panels[0]),panels,layout:$('layout').value,auto,interval,windows:draftWindows.map(w=>({...w})),animation:$('animation').checked,flapSpeed:Number($('flap-speed').value),effects:$('effects').checked,autoSound:$('auto-sound').checked,volume:Number($('sound-volume').value),buttonSound:$('button-sound').checked,nearestAuto:$('nearest-auto').checked,nearestManual:$('nearest-manual').checked,locationMinutes:Number($('location-minutes').value),mergeCityHall:$('merge-cityhall').checked});
+      const panels=draftPanels.slice(0,phoneMode?1:4).map(clonePanel);if(phoneMode)validatePanel(panels[0]);else validatePanels(panels);
+      const s=validateSettings({...clonePanel(panels[0]),panels,layout:phoneMode?'auto':$('layout').value,auto,interval,windows:draftWindows.map(w=>({...w})),animation:$('animation').checked,flapSpeed:Number($('flap-speed').value),effects:$('effects').checked,autoSound:$('auto-sound').checked,volume:Number($('sound-volume').value),buttonSound:$('button-sound').checked,nearestAuto:$('nearest-auto').checked,nearestManual:$('nearest-manual').checked,locationMinutes:Number($('location-minutes').value),mergeCityHall:$('merge-cityhall').checked});
       if(pending&&isBusy())throw Error('実データの取得が終わってから決定してください。');
       settings=s;storageWarning=saveSessionSettings(storage,settings,temporarySettings);configureSound();
       if(pending){source=pending;failure='';pending=null;}
@@ -634,5 +662,5 @@ function init(doc){
   render();
   if(!doc.hidden&&online()&&!loop.state().paused)loop.start(true);
 }
-return {init,model,models,labelUnits,applyUrlSettings,saveSessionSettings,displayTimeParts,normalizeTrainNo,searchVehicle,fullscreenControl,NETWORK_URL,validateSettings,getPanels,validatePanels,addPanel,unpackSnapshot,fetchData,abbreviation,loadSettings,saveSettings,createUpdateLoop,validateWindows,isPaused,nextBoundary,jstMinute,DEFAULT,STORAGE_KEY};
+return {init,model,models,labelUnits,isSmartphone,deviceSettings,deviceStorage,applyUrlSettings,saveSessionSettings,displayTimeParts,normalizeTrainNo,searchVehicle,fullscreenControl,NETWORK_URL,validateSettings,getPanels,validatePanels,addPanel,unpackSnapshot,fetchData,abbreviation,loadSettings,saveSettings,createUpdateLoop,validateWindows,isPaused,nextBoundary,jstMinute,DEFAULT,STORAGE_KEY};
 });

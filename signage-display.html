@@ -5,22 +5,21 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark">
 <title>モバイルサイネージ</title>
-<link rel="stylesheet" href="signage-display.css?v=0.1.9">
+<link rel="stylesheet" href="signage-display.css?v=0.2.0">
 <script defer src="signage-core.js"></script>
-<script defer src="signage-sound.js?v=0.1.9"></script>
-<script defer src="signage-motion.js?v=0.1.9"></script>
-<script defer src="signage-location.js?v=0.1.9"></script>
-<script defer src="signage-display.js?v=0.1.9"></script>
+<script defer src="signage-sound.js?v=0.2.0"></script>
+<script defer src="signage-motion.js?v=0.2.0"></script>
+<script defer src="signage-location.js?v=0.2.0"></script>
+<script defer src="signage-display.js?v=0.2.0"></script>
 </head>
 <body>
 <main class="app">
   <header class="app-heading">
     <h1>モバイルサイネージ</h1>
     <div class="app-heading-actions">
-      <span class="test-label">試験環境 v0.1.9</span>
+      <span class="test-label">試験環境 v0.2.0</span>
       <button id="search-main" type="button" class="panel-button header-text-button">車号検索</button>
       <button id="network-main" type="button" class="panel-button header-text-button">全線</button>
-      <button id="add-panel-main" type="button" class="panel-button" aria-label="パネルを追加">＋</button>
       <button id="fullscreen-main" type="button" class="panel-button fullscreen-button" aria-label="全画面表示" title="全画面表示" hidden>
         <svg class="expand-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3H3v6M15 3h6v6M21 15v6h-6M3 15v6h6"/></svg>
         <svg class="collapse-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h6V3M21 9h-6V3M15 21v-6h6M9 21v-6H3"/></svg>
@@ -56,23 +55,25 @@
     <div class="settings-scroll">
     <p id="url-session-notice" class="help" hidden>専用URLで開いています。この画面での設定変更は保存済み設定に反映されません。</p>
     <section class="settings-section">
-      <h3>停留場・パネル設定</h3>
+      <h3 id="station-settings-heading">停留場・パネル設定</h3>
+      <div id="panel-layout-settings">
       <label for="layout" class="field-label">パネル配置</label>
       <select id="layout" class="field-select">
         <option value="auto">自動</option><option value="vertical">縦並び</option>
         <option value="horizontal">横並び</option><option value="grid">2×2</option>
       </select>
+      </div>
       <div id="panel-editors"></div>
       <button type="button" id="add-panel" class="secondary add-pause">＋ パネルを追加</button>
-      <p class="help">1～4パネル。同じ停留場の重複登録はできません。市役所（統合）と従来の市役所は個別に設定できます。</p>
+      <p id="panel-settings-help" class="help">1～4パネル。同じ停留場の重複登録はできません。市役所（統合）と従来の市役所は個別に設定できます。</p>
       <p id="settings-error" class="error" role="alert"></p>
-      <h4 class="section-label">位置情報設定（パネル１）</h4>
+      <h4 id="location-settings-heading" class="section-label">位置情報設定（パネル１）</h4>
       <label class="check"><input type="checkbox" id="nearest-auto">最寄り停留場を自動設定</label>
       <label class="field-label" for="location-minutes">位置情報取得間隔</label>
       <select id="location-minutes" class="field-select"><option value="1">1分</option><option value="3">3分</option><option value="5">5分</option><option value="10" selected>10分</option><option value="15">15分</option></select>
-      <label class="check"><input type="checkbox" id="nearest-manual">パネル１の手動更新時に最寄り停留場を設定</label>
+      <label class="check"><input type="checkbox" id="nearest-manual"><span id="manual-nearest-label">パネル１の手動更新時に最寄り停留場を設定</span></label>
       <label class="check"><input type="checkbox" id="merge-cityhall" checked>市役所停留場は統合表示にする</label>
-      <p class="help">位置情報はパネル１だけに反映します。取得精度100m以内かつ候補を十分に区別できる場合のみ変更します。他パネルとの重複時や取得失敗時は現在の停留場を維持します。更新停止時間帯・ページ非表示中は自動取得を停止します。</p>
+      <p id="location-settings-help" class="help">位置情報はパネル１だけに反映します。取得精度100m以内かつ候補を十分に区別できる場合のみ変更します。他パネルとの重複時や取得失敗時は現在の停留場を維持します。更新停止時間帯・ページ非表示中は自動取得を停止します。</p>
     </section>
     <section class="settings-section">
       <h3>ボタン操作音</h3>
