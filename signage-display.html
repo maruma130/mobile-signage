@@ -5,19 +5,19 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark">
 <title>モバイルサイネージ</title>
-<link rel="stylesheet" href="signage-display.css?v=0.1.8">
+<link rel="stylesheet" href="signage-display.css?v=0.1.9">
 <script defer src="signage-core.js"></script>
-<script defer src="signage-sound.js?v=0.1.8"></script>
-<script defer src="signage-motion.js?v=0.1.8"></script>
-<script defer src="signage-location.js?v=0.1.8"></script>
-<script defer src="signage-display.js?v=0.1.8"></script>
+<script defer src="signage-sound.js?v=0.1.9"></script>
+<script defer src="signage-motion.js?v=0.1.9"></script>
+<script defer src="signage-location.js?v=0.1.9"></script>
+<script defer src="signage-display.js?v=0.1.9"></script>
 </head>
 <body>
 <main class="app">
   <header class="app-heading">
     <h1>モバイルサイネージ</h1>
     <div class="app-heading-actions">
-      <span class="test-label">試験環境 v0.1.8</span>
+      <span class="test-label">試験環境 v0.1.9</span>
       <button id="search-main" type="button" class="panel-button header-text-button">車号検索</button>
       <button id="network-main" type="button" class="panel-button header-text-button">全線</button>
       <button id="add-panel-main" type="button" class="panel-button" aria-label="パネルを追加">＋</button>
@@ -40,8 +40,8 @@
         <div class="updated"><span data-panel-role="updated">--:--</span><span class="updated-label">更新</span></div>
       </div>
       <div class="service-row">
-        <p data-panel-role="service-text" class="service">データ取得中</p>
         <button type="button" class="detail-button" data-panel-role="details">詳細</button>
+        <p data-panel-role="service-text" class="service">データ取得中</p>
       </div>
       <div data-panel-role="board" class="board" aria-label="方面別接近車両"></div>
     </section>

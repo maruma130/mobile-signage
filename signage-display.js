@@ -15,6 +15,9 @@ const DEFAULT=Object.freeze({stop:'27',directions:['upper','lower'],routes:[0,1,
 const defaults=()=>({...DEFAULT,directions:[...DEFAULT.directions],routes:[...DEFAULT.routes],windows:[]});
 const ABBR=Object.freeze({'スタジアムシティノース':'SCノース','スタジアムシティサウス':'SCサウス','メディカルセンター':'ﾒﾃﾞｨｶﾙC','浜町アーケード':'浜町ｱｰｹｰﾄﾞ'});
 const abbreviation=name=>ABBR[name]||name;
+function labelUnits(value){
+  return Math.max(1,Array.from(String(value??'')).reduce((sum,ch)=>sum+(/[\u0000-\u007f\uff61-\uff9f]/.test(ch)?0.58:1),0));
+}
 function validatePanel(s){
   if(!s||!C.stopList().some(x=>x.no===s.stop))throw Error('停留場を選択してください。');
   if(!Array.isArray(s.directions)||!s.directions.length)throw Error('上段・下段の両方をOFFにはできません。');
@@ -361,7 +364,11 @@ function init(doc){
   }
   function train(slot){
     const t=make('div',null,'train');
-    if(slot.empty){t.append(make('div','', 'train-time'),make('div',slot.text,'destination empty'),make('div','', 'train-info'),make('div','', 'location'));return t;}
+    if(slot.empty){
+      const bottom=make('div',null,'train-bottom plain-bottom');
+      bottom.append(make('div','','train-info'),make('div','','location'));
+      t.append(make('div','','train-time'),make('div',slot.text,'destination empty'),bottom);return t;
+    }
     const time=make('div',null,'train-time'+(/^(到着|折返)$/.test(slot.time)?' word':''));
     const parts=displayTimeParts(slot.time);
     if(parts.blank){const digit=make('span','0','time-blank-digit');digit.setAttribute('aria-hidden','true');time.append(digit,doc.createTextNode(parts.text));time.setAttribute('aria-label',parts.text);}
@@ -372,8 +379,13 @@ function init(doc){
     const info=make('div',null,'train-info');
     const number=make('span',null,'car-number');number.append(doc.createTextNode(String(slot.trainNo).padStart(4,' ')),make('span','号','car-suffix'));info.append(number);
     if(slot.lowFloor)info.append(wheel());
-    const location=make('div',slot.currentLocation,'location');
-    t.append(time,dest,info,location);return t;
+    else{const placeholder=make('span',null,'wheelchair wheelchair-placeholder');placeholder.setAttribute('aria-hidden','true');info.append(placeholder);}
+    const location=make('div',null,'location');
+    const label=make('span',slot.currentLocation,'location-text');
+    label.style.setProperty('--glyph-units',String(labelUnits(slot.currentLocation)));
+    location.append(label);
+    const bottom=make('div',null,'train-bottom plain-bottom');bottom.append(info,location);
+    t.append(time,dest,bottom);return t;
   }
   function render(cause='silent'){
     configureSound();
@@ -519,7 +531,7 @@ function init(doc){
     $('settings-dialog').showModal();syncLocation();
     if(selected>=0&&$('panel-editors').children[selected])$('panel-editors').children[selected].scrollIntoView({block:'nearest'});
   }
-  $('add-panel-main').onclick=()=>openSettings(-1,true);
+  $('add-panel-main').onclick=()=>{sound?.beep();openSettings(-1,true);};
   // Opening the original site uses the same tab; pagehide stops updates, and
   // pageshow already resumes the normal foreground update loop.
   $('network-main').onclick=async()=>{
@@ -622,5 +634,5 @@ function init(doc){
   render();
   if(!doc.hidden&&online()&&!loop.state().paused)loop.start(true);
 }
-return {init,model,models,applyUrlSettings,saveSessionSettings,displayTimeParts,normalizeTrainNo,searchVehicle,fullscreenControl,NETWORK_URL,validateSettings,getPanels,validatePanels,addPanel,unpackSnapshot,fetchData,abbreviation,loadSettings,saveSettings,createUpdateLoop,validateWindows,isPaused,nextBoundary,jstMinute,DEFAULT,STORAGE_KEY};
+return {init,model,models,labelUnits,applyUrlSettings,saveSessionSettings,displayTimeParts,normalizeTrainNo,searchVehicle,fullscreenControl,NETWORK_URL,validateSettings,getPanels,validatePanels,addPanel,unpackSnapshot,fetchData,abbreviation,loadSettings,saveSettings,createUpdateLoop,validateWindows,isPaused,nextBoundary,jstMinute,DEFAULT,STORAGE_KEY};
 });

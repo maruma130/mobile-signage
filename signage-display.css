@@ -191,3 +191,59 @@ a.panel-button{text-decoration:none}
 .search-vehicle{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:12px;border:1px solid #c8cdd3;border-radius:6px}
 .search-vehicle .search-detail{flex-basis:100%;font-size:14px}
 .search-vehicle .wheelchair{color:#175d84;border-color:#9aaab8}
+
+
+/* v0.1.9: message details to the left, text takes the remaining width. */
+.service-row{justify-content:flex-start;gap:7px}
+.service-row .service{flex:1 1 0}
+
+/* Compact bottom row: 4 car digits / suffix / wheelchair / current stop.
+   Measuring the row and the location cell separately keeps all 3 cars
+   in one horizontal direction row, even on a narrow mobile viewport. */
+.train-bottom{
+ display:grid;grid-template-columns:minmax(0,56%) minmax(0,1fr);
+ align-items:center;column-gap:2px;min-width:0;width:100%;
+ container-type:inline-size
+}
+.train-bottom .motion-car{
+ width:100%;min-width:0;font-size:clamp(8px,9.6cqi,24px);
+ gap:1px;grid-template-columns:repeat(4,minmax(0,1fr)) .76em 1.18em
+}
+.train-bottom .motion-car .digit,.train-bottom .motion-wheel,
+.train-bottom .location-flap{
+ height:clamp(13px,14.4cqi,33px)
+}
+.train-bottom .location-flap{
+ container-type:inline-size;min-width:0;width:100%;
+ font-size:clamp(8px,10cqi,22px)
+}
+.station-flap .flap-glyph{font-size:var(--glyph-scale,100%)}
+.train-bottom .location-flap .flap-glyph{
+ font-size:min(1em,calc(86cqi / var(--glyph-units,1)));
+ padding-inline:1px;white-space:nowrap
+}
+.train-bottom .location-flap .flap-glyph[data-count="2"],
+.train-bottom .location-flap .flap-glyph[data-count="3"]{
+ padding-inline:min(1em,10cqi);justify-content:space-between
+}
+.train-bottom .location-flap .flap-glyph[data-count="4"]{
+ padding-inline:min(.5em,4cqi);justify-content:space-between
+}
+.train-bottom .train-info{
+ display:flex;justify-content:space-between;min-width:0;gap:1px;
+ font-size:clamp(8px,10cqi,23px);min-height:clamp(13px,14.4cqi,33px);
+ font-weight:650
+}
+.train-bottom .car-number{min-width:0;flex:0 1 auto}
+.train-bottom .wheelchair{width:1.18em;height:1.18em}
+.train-bottom .wheelchair-placeholder{visibility:hidden}
+.train-bottom .location{
+ display:flex;align-items:center;container-type:inline-size;
+ min-width:0;min-height:clamp(13px,14.4cqi,33px);width:100%;
+ font-size:clamp(8px,10cqi,22px);line-height:1.15;
+ white-space:nowrap;overflow:hidden
+}
+.train-bottom .location-text{
+ min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+ font-size:min(1em,calc(94cqi / var(--glyph-units,1)))
+}

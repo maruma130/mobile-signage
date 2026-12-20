@@ -7,6 +7,9 @@ const ROLL=Object.freeze(['|','1|赤迫','1|崇福寺','2|赤迫','2|浦上車�
 const ALIASES={'SCノース':'スタジアムシティノース','SCサウス':'スタジアムシティサウス','ﾒﾃﾞｨｶﾙC':'メディカルセンター'};
 const PLACES=['大橋','岩屋橋','浦上駅前','茂里町','SCノース','SCサウス','八千代町','長崎駅前','五島町','大波止','出島','新地中華街','浜町ｱｰｹｰﾄﾞ','ﾒﾃﾞｨｶﾙC','桜町','めがね橋'];
 const SPLITS={'\uE000':['到',0],'\uE001':['到',1],'\uE002':['着',0],'\uE003':['着',1],'\uE004':['折',0],'\uE005':['折',1],'\uE006':['返',0],'\uE007':['返',1]};
+function labelUnits(value){
+ return Math.max(1,Array.from(String(value??'')).reduce((sum,ch)=>sum+(/[\u0000-\u007f\uff61-\uff9f]/.test(ch)?0.58:1),0));
+}
 const stripKey=(course,destination)=>String(course||'')+'|'+(ALIASES[destination]||destination||'');
 function rollFrames(from,to){
  if(from===to)return [];
@@ -92,9 +95,10 @@ function createPanel(doc,panel,{sound}={}){
   if(SPLITS[text]){const [kanji,half]=SPLITS[text];e.textContent=kanji;e.classList.add('split-'+half);}
   else{
    const chars=Array.from(text||'');
+   e.style.setProperty?.('--glyph-units',String(labelUnits(text)));
    if(chars.length>=2&&chars.length<=4){e.dataset.count=String(chars.length);for(const c of chars)e.append(elem('span','',c));}
    else e.textContent=text||'\u00a0';
-   if(chars.length>7)e.style.fontSize=String(700/chars.length)+'%';
+   if(chars.length>7)e.style.setProperty?.('--glyph-scale',String(700/chars.length)+'%');
   }
   return e;
  }
@@ -152,7 +156,8 @@ function createPanel(doc,panel,{sound}={}){
     const t=elem('div','train motion-train'),time=clock(s.time),roll=elem('div','roll-window'),
       key=stripKey(s.course,s.destination),cr=car(s),location=flap(s.currentLocation||'','location-flap');
     staticRoll(roll,key);roll.setAttribute('aria-label',s.destination?(s.course?s.course+'号系統 ':'')+s.destination:'');
-    t.append(time.el,roll,cr.row,location);row.append(t);
+    const bottom=elem('div','train-bottom motion-bottom');bottom.append(cr.row,location);
+    t.append(time.el,roll,bottom);row.append(t);
     groupRefs.push({time,roll,car:cr,location});
    }
    refs.groups.push(groupRefs);refs.headings.push(heading);section.append(heading,row);board.append(section);
@@ -239,5 +244,5 @@ function createPanel(doc,panel,{sound}={}){
    speed=Math.max(3,Math.min(10,flapSpeed));queue.publish(presentation(model),{enabled:enabled&&animate,force,cause});
  },dispose(){queue.dispose();title.classList.remove('motion-title');title.removeAttribute('aria-label');}};
 }
-return {ROLL,SPLITS,stripKey,rollFrames,digitFrames,placeFrames,timeTokens,carTokens,presentation,createQueue,sequence,createPanel};
+return {ROLL,SPLITS,labelUnits,stripKey,rollFrames,digitFrames,placeFrames,timeTokens,carTokens,presentation,createQueue,sequence,createPanel};
 });
