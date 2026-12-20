@@ -115,7 +115,7 @@ function createPanel(doc,panel,{sound}={}){
   return {el,cs};
  }
  function wheelchair(show){
-  const e=elem('span','motion-wheel');
+  const e=elem('span','motion-wheel'+(show?'':' empty'));
   e.setAttribute('aria-label',show?'低床車両':'');
   if(show){
     const ns='http://www.w3.org/2000/svg',svg=doc.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
@@ -144,7 +144,7 @@ function createPanel(doc,panel,{sound}={}){
  function draw(data){
   title.classList.add('motion-title');title.replaceChildren();
   const tf=flap(data.stopName,'station-flap');title.append(tf);title.setAttribute('aria-label',data.stopName);
-  refs={title:tf,groups:[]};board.replaceChildren();
+  refs={title:tf,groups:[],headings:[]};board.replaceChildren();
   for(const g of data.groups){
    const section=elem('section','direction'),heading=elem('h3','direction-title',g.label),row=elem('div','trains');
    const groupRefs=[];
@@ -155,7 +155,7 @@ function createPanel(doc,panel,{sound}={}){
     t.append(time.el,roll,cr.row,location);row.append(t);
     groupRefs.push({time,roll,car:cr,location});
    }
-   refs.groups.push(groupRefs);section.append(heading,row);board.append(section);
+   refs.groups.push(groupRefs);refs.headings.push(heading);section.append(heading,row);board.append(section);
   }
   if(!data.groups.length)board.append(elem('p','', '選択方向の表示対象がありません。'));
  }
@@ -172,9 +172,15 @@ function createPanel(doc,panel,{sound}={}){
   check(signal);
   if(typeof el.animate!=='function'){await wait(options.duration+(options.delay||0),signal);return;}
   const animation=el.animate(frames,options);
-  const abort=()=>animation.cancel();
+  let timer,abort;
+  // A cancelled or stalled Web Animation must not retain the motor token.
+  // Resolve a finished-looking frame after a small safety margin even if
+  // the browser does not deliver the finished promise correctly.
+  const interrupted=new Promise((_,reject)=>{abort=()=>{try{animation.cancel();}catch{}reject(abortError());};});
+  const fallback=new Promise(resolve=>{timer=setTimeout(()=>{try{animation.finish();}catch{}resolve();},Number(options.duration||0)+Number(options.delay||0)+250);});
   signal.addEventListener('abort',abort,{once:true});
-  try{await animation.finished;check(signal);}finally{signal.removeEventListener('abort',abort);if(signal.aborted)animation.cancel();}
+  try{await Promise.race([animation.finished,fallback,interrupted]);check(signal);}
+  finally{clearTimeout(timer);signal.removeEventListener('abort',abort);if(signal.aborted)try{animation.cancel();}catch{}}
  }
  async function flapStep(el,next,signal,cause){
   const old=el.dataset.value??'';
@@ -197,11 +203,18 @@ function createPanel(doc,panel,{sound}={}){
  }
  async function transition(a,b,signal,force,cause){
   if(!refs)return;
-  const jobs=[],endMotion=sound?.beginMotion(cause,signal)||(()=>{});
+  const jobs=[],rollEnds=new Set(),endMotion=sound?.beginMotion(cause,signal)||(()=>{});
   const put=(el,frames,step)=>{if(frames.length){
-   if(step===rollStep){const endRoll=sound?.beginRoll(cause,signal)||(()=>{});jobs.push(sequence(frames,v=>step(el,v,signal),signal).finally(endRoll));}
+   if(step===rollStep){
+    const endRoll=sound?.beginRoll(cause,signal)||(()=>{});
+    rollEnds.add(endRoll);
+    jobs.push(sequence(frames,v=>step(el,v,signal),signal).finally(()=>{endRoll();rollEnds.delete(endRoll);}));
+   }
    else jobs.push(sequence(frames,v=>step(el,v,signal,cause),signal));
   }};
+  try{
+  // Fixed direction headers change as soon as this target's motion starts.
+  b.groups.forEach((g,i)=>{if(refs.headings[i])refs.headings[i].textContent=g.label;});
   put(refs.title,placeFrames(a.stopName,b.stopName,force),flapStep);
   b.groups.forEach((g,i)=>g.slots.forEach((s,j)=>{
    const prev=a.groups[i].slots[j],r=refs.groups[i][j];
@@ -213,7 +226,13 @@ function createPanel(doc,panel,{sound}={}){
    if(frames===null)staticRoll(r.roll,to);else put(r.roll,frames,rollStep);
    // 低床マークは固定表示部なので、最終コマ確定時に変更する。
   }));
-  try{await Promise.all(jobs);check(signal);}finally{endMotion();}
+  await Promise.all(jobs);check(signal);
+  }finally{
+    for(const endRoll of rollEnds)endRoll();
+    endMotion();
+    // Also observe outstanding rejections if setup itself threw.
+    void Promise.allSettled(jobs);
+  }
  }
  const queue=createQueue({draw,transition,onActivity:moving=>panel.classList.toggle('animating',moving)});
  return {publish(model,{enabled=true,animate=true,force=false,flapSpeed=7,cause='silent'}={}){

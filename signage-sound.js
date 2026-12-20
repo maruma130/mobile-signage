@@ -10,14 +10,20 @@ function createEngine({audioContext,fetcher,clock=Date.now,visible=()=>true}){
  const motionTokens=new Set(),rollTokens=new Set();
  function permitted(){return visible()&&unlocked&&state.animation&&state.effects&&state.volume>0;}
  function shouldSound(cause){return state.animation&&state.effects&&state.volume>0&&(cause==='manual'||cause==='settings'||cause==='auto'&&state.auto);}
- function stop(node){if(!node)return;try{node.source.stop();}catch{}try{node.source.disconnect();node.gain.disconnect();}catch{}}
+ function stop(node){
+  if(!node)return;
+  // Cut the gain before stopping; do not rely on the duration of the WAV.
+  try{node.gain.gain.cancelScheduledValues?.(context?.currentTime??0);node.gain.gain.value=0;}catch{}
+  try{node.source.stop();}catch{}
+  try{node.source.disconnect();}catch{}try{node.gain.disconnect();}catch{}
+ }
  function play(kind,volume,loop=false){
   if(!context||context.state!=='running'||!buffers[kind]||!visible())return null;
   try{
    const source=context.createBufferSource(),gain=context.createGain();
    source.buffer=buffers[kind];source.loop=loop;gain.gain.value=volume;
    source.connect(gain);gain.connect(context.destination);
-   const entry={source,gain};source.onended=()=>{try{source.disconnect();gain.disconnect();}catch{}};
+   const entry={source,gain};source.onended=()=>{try{source.disconnect();gain.disconnect();}catch{}if(motor===entry)motor=null;if(flip===entry)flip=null;if(button===entry)button=null;};
    source.start();return entry;
   }catch{return null;}
  }
@@ -50,19 +56,28 @@ function createEngine({audioContext,fetcher,clock=Date.now,visible=()=>true}){
   }catch{return Promise.resolve(false);}
  }
  function beginMotion(cause,signal){
-  if(!shouldSound(cause)||!visible())return ()=>{};
+  if(!shouldSound(cause)||!visible()||signal?.aborted)return ()=>{};
   // 音源の読み込みが演出中に終わっても、その演出の動作期間にだけ再生する。
   const token={};motionTokens.add(token);
   let ended=false;
-  function end(){if(ended)return;ended=true;motionTokens.delete(token);signal?.removeEventListener('abort',end);if(!motionTokens.size&&signal?.aborted){stop(flip);flip=null;}}
+  function end(){
+   if(ended)return;ended=true;motionTokens.delete(token);signal?.removeEventListener('abort',end);
+   // The owning animation must never leave a looping motor behind, including
+   // rejection, cancellation, or an exceptional exit from the transition.
+   if(signal)for(const roll of [...rollTokens])if(roll.signal===signal)roll.end();
+   if(!motionTokens.size&&signal?.aborted){stop(flip);flip=null;}
+   syncMotor();
+  }
   if(signal?.aborted)end();else signal?.addEventListener('abort',end,{once:true});
   return end;
  }
  function beginRoll(cause,signal){
-  if(!shouldSound(cause)||!visible())return ()=>{};
-  const token={};rollTokens.add(token);syncMotor();
-  let ended=false;function end(){if(ended)return;ended=true;rollTokens.delete(token);signal?.removeEventListener('abort',end);syncMotor();}
-  if(signal?.aborted)end();else signal?.addEventListener('abort',end,{once:true});
+  if(!shouldSound(cause)||!visible()||signal?.aborted)return ()=>{};
+  let ended=false;
+  const token={signal,end};
+  function end(){if(ended)return;ended=true;rollTokens.delete(token);signal?.removeEventListener('abort',end);syncMotor();}
+  rollTokens.add(token);syncMotor();
+  signal?.addEventListener('abort',end,{once:true});
   return end;
  }
  function tick(cause){
@@ -70,11 +85,11 @@ function createEngine({audioContext,fetcher,clock=Date.now,visible=()=>true}){
   if(!buffers.flip)return false;stop(flip);flip=play('flip',state.volume/100);if(flip)lastClick=clock();return !!flip;
  }
  function beep(){
-  if(!state.button||!visible())return;
+  if(!state.button||!visible())return Promise.resolve(false);
   const at=clock();
-  function playNow(){if(state.button&&visible()&&unlocked&&clock()-at<750){stop(button);button=play('button',.3);}}
-  if(buffers.button&&unlocked){playNow();return;}
-  unlock().then(playNow);
+  function playNow(){if(state.button&&visible()&&unlocked&&clock()-at<750){stop(button);button=play('button',.3);return !!button;}return false;}
+  if(buffers.button&&unlocked)return Promise.resolve(playNow());
+  return unlock().then(playNow);
  }
  function hide(){stopMotion();stop(button);button=null;if(context&&context.state==='running')try{Promise.resolve(context.suspend()).catch(()=>{});}catch{}unlocked=false;}
  function getState(){return {unlocked,loaded:Object.keys(buffers).length,activeRolls:rollTokens.size,activeMotions:motionTokens.size,motorPlaying:!!motor};}

@@ -5,18 +5,27 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark">
 <title>モバイルサイネージ</title>
-<link rel="stylesheet" href="signage-display.css?v=0.1.7">
+<link rel="stylesheet" href="signage-display.css?v=0.1.8">
 <script defer src="signage-core.js"></script>
-<script defer src="signage-sound.js?v=0.1.7"></script>
-<script defer src="signage-motion.js?v=0.1.7"></script>
-<script defer src="signage-location.js?v=0.1.7"></script>
-<script defer src="signage-display.js?v=0.1.7"></script>
+<script defer src="signage-sound.js?v=0.1.8"></script>
+<script defer src="signage-motion.js?v=0.1.8"></script>
+<script defer src="signage-location.js?v=0.1.8"></script>
+<script defer src="signage-display.js?v=0.1.8"></script>
 </head>
 <body>
 <main class="app">
   <header class="app-heading">
     <h1>モバイルサイネージ</h1>
-    <div class="app-heading-actions"><span class="test-label">試験環境 v0.1.7</span><button id="add-panel-main" type="button" class="panel-button" aria-label="パネルを追加">＋</button></div>
+    <div class="app-heading-actions">
+      <span class="test-label">試験環境 v0.1.8</span>
+      <button id="search-main" type="button" class="panel-button header-text-button">車号検索</button>
+      <button id="network-main" type="button" class="panel-button header-text-button">全線</button>
+      <button id="add-panel-main" type="button" class="panel-button" aria-label="パネルを追加">＋</button>
+      <button id="fullscreen-main" type="button" class="panel-button fullscreen-button" aria-label="全画面表示" title="全画面表示" hidden>
+        <svg class="expand-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3H3v6M15 3h6v6M21 15v6h-6M3 15v6h6"/></svg>
+        <svg class="collapse-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h6V3M21 9h-6V3M15 21v-6h6M9 21v-6H3"/></svg>
+      </button>
+    </div>
   </header>
   <div id="panels" class="panels layout-auto" aria-label="停留場別接近情報"></div>
   <template id="panel-template">
@@ -44,6 +53,8 @@
 <dialog id="settings-dialog" class="dialog" aria-labelledby="settings-title">
   <form id="settings-form">
     <header class="dialog-heading"><h2 id="settings-title">詳細設定</h2><button type="button" data-close="settings-dialog" class="close-button" aria-label="閉じる">×</button></header>
+    <div class="settings-scroll">
+    <p id="url-session-notice" class="help" hidden>専用URLで開いています。この画面での設定変更は保存済み設定に反映されません。</p>
     <section class="settings-section">
       <h3>停留場・パネル設定</h3>
       <label for="layout" class="field-label">パネル配置</label>
@@ -99,6 +110,7 @@
       <p class="help">ファイルは端末内で読み込みます。実データに戻すときは表示画面の「更新」を押してください。</p>
       <p id="snapshot-error" class="error" role="alert"></p>
     </section>
+    </div>
     <footer class="dialog-actions"><button type="button" data-close="settings-dialog" class="secondary">取消</button><button type="submit" class="primary" id="apply">決定</button></footer>
   </form>
 </dialog>
@@ -106,6 +118,16 @@
   <header class="dialog-heading"><h2 id="message-title">運行情報</h2><button type="button" data-close="message-dialog" class="close-button" aria-label="閉じる">×</button></header>
   <p id="message-full" class="message-full"></p>
   <div class="dialog-actions"><button type="button" data-close="message-dialog" class="primary">閉じる</button></div>
+</dialog>
+<dialog id="search-dialog" class="dialog" aria-labelledby="search-title">
+  <header class="dialog-heading"><h2 id="search-title">車号検索</h2><button type="button" data-close="search-dialog" class="close-button" aria-label="閉じる">×</button></header>
+  <form id="search-form" class="search-form">
+    <label for="search-number" class="field-label">車号</label>
+    <div class="search-input-row"><input id="search-number" type="text" inputmode="numeric" autocomplete="off" placeholder="例：1502" maxlength="8" required><button class="primary" type="submit">検索</button></div>
+  </form>
+  <div id="search-result" class="search-result" role="status" aria-live="polite"></div>
+  <p id="search-meta" class="help"></p>
+  <div class="dialog-actions"><button type="button" data-close="search-dialog" class="primary">閉じる</button></div>
 </dialog>
 </body>
 </html>

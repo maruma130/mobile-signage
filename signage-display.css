@@ -156,3 +156,38 @@ legend{font-weight:700;font-size:14px;margin:0 0 5px}
 .location-flap .flap-glyph[data-count="4"]{padding-inline:.5em;justify-content:space-between}
 
 .check:has(input:disabled){opacity:.55}
+
+
+/* v0.1.8: blank clock digit keeps exactly the same width; empty wheelchair flap. */
+.time-blank-digit{visibility:hidden}
+.motion-wheel.empty{position:relative;overflow:hidden;background:linear-gradient(to bottom,#34393f 0 50%,#292e33 50% 100%)}
+.motion-wheel.empty::after{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:#080808;transform:translateY(-.5px);pointer-events:none}
+
+/* Common header controls, both display modes. */
+.app-heading{flex-wrap:wrap}
+.app-heading-actions{flex-wrap:wrap;justify-content:flex-end;gap:6px;margin-left:auto}
+.app-heading-actions .header-text-button{font-size:14px;line-height:1.2}
+.fullscreen-button svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:square;stroke-linejoin:miter}
+.fullscreen-button .collapse-icon,.fullscreen-button.is-fullscreen .expand-icon{display:none}
+.fullscreen-button.is-fullscreen .collapse-icon{display:block}
+[hidden]{display:none!important}
+a.panel-button{text-decoration:none}
+@media(max-width:480px){.app-heading{gap:7px;margin-bottom:12px}.app-heading-actions{gap:4px}.app-heading-actions .header-text-button{font-size:12px}.app-heading-actions .panel-button{min-width:30px;padding:4px 5px}.test-label{font-size:10px}}
+
+/* The settings dialog has one scrolling area; header and footer remain visible. */
+#settings-dialog{padding:0;overflow:hidden}
+#settings-form{display:flex;flex-direction:column;max-height:calc(100vh - 26px);max-height:calc(100dvh - 26px);min-height:0}
+#settings-form>.dialog-heading{flex:none;padding:14px 18px 12px;margin:0;border-bottom:1px solid #d5d8dd;background:#fafafa}
+.settings-scroll{min-height:0;overflow-y:auto;overscroll-behavior:contain;flex:1 1 auto;padding:0 18px 10px;scroll-padding:8px}
+.settings-scroll>.settings-section:first-of-type{border-top:0}
+#settings-form>.dialog-actions{flex:none;position:relative;padding:12px 18px;margin:0;border-top:1px solid #d5d8dd;background:#fafafa}
+#url-session-notice{margin:10px 0 0}
+
+/* Search results use the current shared dataset, not an additional API request. */
+.search-input-row{display:flex;gap:8px;align-items:stretch}
+#search-number{min-width:0;flex:1;border:1px solid #aab0b9;border-radius:5px;background:#fff;color:#18212a;padding:9px 10px;font-size:16px}
+.search-result{margin:14px 0 0;min-height:2em;overflow-wrap:anywhere}
+.search-result .search-car{font-size:20px;font-weight:750}
+.search-vehicle{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:12px;border:1px solid #c8cdd3;border-radius:6px}
+.search-vehicle .search-detail{flex-basis:100%;font-size:14px}
+.search-vehicle .wheelchair{color:#175d84;border-color:#9aaab8}

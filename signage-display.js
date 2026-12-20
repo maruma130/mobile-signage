@@ -8,6 +8,7 @@
 })(typeof globalThis!=='undefined'?globalThis:this,function(C,L){
 'use strict';
 const BASE='https://www.naga-den-spmap.com/api/';
+const NETWORK_URL='https://www.naga-den-spmap.com/';
 const TTL=600000;
 const STORAGE_KEY='mobile-signage.settings.v1';
 const DEFAULT=Object.freeze({stop:'27',directions:['upper','lower'],routes:[0,1,2,3,4,5],auto:true,interval:30,windows:[]});
@@ -92,6 +93,61 @@ function loadSettings(storage){
     for(const k of ['effects','autoSound','buttonSound','volume','nearestAuto','nearestManual','mergeCityHall','locationMinutes'])if(parsed[k]!==undefined)settings[k]=parsed[k];
     return {settings:validateSettings(settings),warning:''};
   }catch{return {settings:defaults(),warning:'保存済み設定を読み込めなかったため初期設定を使用します。'};}
+}
+// Valid URL overrides are session-local. A station/direction link opens a single stop.
+function applyUrlSettings(saved,search=''){
+  const q=new URLSearchParams(search),stop=q.get('stop'),dir=q.get('direction'),anim=q.get('animation');
+  const hasStop=C.stopList().some(s=>s.no===stop),hasDirection=['both','upper','lower'].includes(dir),hasAnimation=['on','off'].includes(anim);
+  const temporary=hasStop||hasDirection||hasAnimation;
+  if(!temporary)return {settings:saved,temporary:false};
+  let settings={...saved};
+  if(hasStop||hasDirection){
+    const panel={stop:hasStop?stop:getPanels(saved)[0].stop,directions:hasDirection&&dir!=='both'?[dir]:['upper','lower'],routes:[0,1,2,3,4,5]};
+    settings={...settings,...clonePanel(panel),panels:[panel],layout:'auto',nearestAuto:false,nearestManual:false};
+  }
+  if(hasAnimation)settings.animation=anim==='on';
+  return {settings:validateSettings(settings),temporary:true};
+}
+function saveSessionSettings(storage,settings,temporary=false){
+  return temporary?'':saveSettings(storage,settings);
+}
+function displayTimeParts(time){
+  const t=String(time??'');
+  return /^0\d:[0-5]\d$/.test(t)?{blank:true,text:t.slice(1)}:{blank:false,text:t};
+}
+function normalizeTrainNo(value){
+  const v=String(value??'').normalize('NFKC').trim().replace(/号$/,'').trim();
+  return /^\d{1,4}$/.test(v)?String(Number(v)):null;
+}
+function searchVehicle(source,query,now=Date.now()){
+  const no=normalizeTrainNo(query);
+  if(!no||no==='0')return {state:'invalid'};
+  if(!source)return {state:'unavailable'};
+  const sourceTime=Date.parse(source.data?.location_data?.time);
+  if(!Number.isFinite(sourceTime))return {state:'unavailable'};
+  const meta={sourceTime:C.hhmm(sourceTime),snapshot:source.mode==='snapshot'};
+  if(source.mode==='live'&&(now-sourceTime>TTL||now-source.at>TTL))return {state:'stale',...meta};
+  let trains;try{trains=C.validateData(source.data.location_data);}catch{return {state:'unavailable',...meta};}
+  const t=trains.find(x=>normalizeTrainNo(x.train_no)===no);
+  if(!t)return {state:'not-found',...meta};
+  const clean=v=>String(v??'').trim(),dest=clean(t.destination_name_ja);
+  const route=/^[1-5]$/.test(clean(t.course))?Number(t.course):0;
+  const displayCourse=route===2&&(clean(t.arriving_estimate[0]?.no)==='17'||dest==='浦上車庫')?0:route;
+  const location=clean(C.STATIONS[clean(t.station_no)]||t.station_name_former||t.station_name_latter||'位置不明').split(/[（(]/)[0].trim();
+  return {state:'found',...meta,vehicle:{trainNo:clean(t.train_no),course:displayCourse,destination:dest&&dest!=='null'?dest:'行き先不明',currentLocation:abbreviation(location),lowFloor:t.low_floor_flg===true}};
+}
+function fullscreenControl(doc){
+  const root=doc.documentElement,
+    modern=doc.fullscreenEnabled===true&&typeof root?.requestFullscreen==='function'&&typeof doc.exitFullscreen==='function',
+    legacy=doc.webkitFullscreenEnabled===true&&typeof root?.webkitRequestFullscreen==='function'&&typeof doc.webkitExitFullscreen==='function';
+  const supported=modern||legacy;
+  function active(){return !!(doc.fullscreenElement||doc.webkitFullscreenElement);}
+  function toggle(){
+    if(!supported)return Promise.resolve(false);
+    try{return Promise.resolve(active()?(modern?doc.exitFullscreen():doc.webkitExitFullscreen()):(modern?root.requestFullscreen():root.webkitRequestFullscreen())).then(()=>true);}
+    catch(e){return Promise.reject(e);}
+  }
+  return {supported,active,toggle};
 }
 function saveSettings(storage,settings){
   validateSettings(settings);
@@ -245,9 +301,10 @@ function init(doc){
   if(!C){$('status').textContent='車両判定プログラムが読み込めません。';return;}
   const win=doc.defaultView;
   const storage={getItem:k=>win.localStorage.getItem(k),setItem:(k,v)=>win.localStorage.setItem(k,v)};
-  const saved=loadSettings(storage);
-  let settings=saved.settings,storageWarning=saved.warning,source=null,failure='',pending=null,expiryTimer=null,selectingFile=false;
-  let loop, motions=[], forceMotion=false, interacted=false, locator=null;
+  const saved=loadSettings(storage),urlSettings=applyUrlSettings(saved.settings,win.location.search);
+  const temporarySettings=urlSettings.temporary;
+  let settings=urlSettings.settings,storageWarning=saved.warning,source=null,failure='',pending=null,expiryTimer=null,selectingFile=false;
+  let loop, motions=[], forceMotion=false, interacted=false, locator=null,searchQuery='',navigating=false;
   const sound=win.SignageSound?.createEngine({
     audioContext:()=>{const Ac=win.AudioContext||win.webkitAudioContext;return Ac?new Ac():null;},
     fetcher:file=>win.fetch(file,{cache:'force-cache',credentials:'same-origin'}),
@@ -284,7 +341,7 @@ function init(doc){
       if(r.reason!=='switch')return;
       const panels=getPanels(settings).map(clonePanel);panels[0].stop=r.stop;
       settings=validateSettings({...settings,...clonePanel(panels[0]),panels});
-      storageWarning=saveSettings(storage,settings);
+      storageWarning=saveSessionSettings(storage,settings,temporarySettings);
       render(cause);
     }
   });
@@ -305,7 +362,10 @@ function init(doc){
   function train(slot){
     const t=make('div',null,'train');
     if(slot.empty){t.append(make('div','', 'train-time'),make('div',slot.text,'destination empty'),make('div','', 'train-info'),make('div','', 'location'));return t;}
-    const time=make('div',slot.time,'train-time'+(/^(到着|折返)$/.test(slot.time)?' word':''));
+    const time=make('div',null,'train-time'+(/^(到着|折返)$/.test(slot.time)?' word':''));
+    const parts=displayTimeParts(slot.time);
+    if(parts.blank){const digit=make('span','0','time-blank-digit');digit.setAttribute('aria-hidden','true');time.append(digit,doc.createTextNode(parts.text));time.setAttribute('aria-label',parts.text);}
+    else time.textContent=parts.text;
     const dest=make('div',null,'destination');
     if(slot.course)dest.append(make('span',String(slot.course),'route-chip route-'+slot.course));
     dest.append(make('span',slot.destination,'destination-name'));
@@ -336,7 +396,7 @@ function init(doc){
         const panel=$('panel-template').content.firstElementChild.cloneNode(true);
         panel.querySelector('[data-panel-role=refresh]').onclick=()=>{sound?.beep();loop.start(true,true,i===0&&!!settings.nearestManual);};
         panel.querySelector('[data-panel-role=settings]').onclick=()=>{sound?.beep();openSettings(i);};
-        panel.querySelector('[data-panel-role=details]').onclick=()=>$('message-dialog').showModal();
+        panel.querySelector('[data-panel-role=details]').onclick=()=>{sound?.beep();$('message-dialog').showModal();};
         panelRoot.append(panel);
       });
     }
@@ -371,6 +431,7 @@ function init(doc){
     else if(source){status='API情報時刻 '+m.sourceTime+(source.warnings?.length?' ｜ '+source.warnings.join('・'):'');}
     $('status').textContent=[status,storageWarning,(settings.animation??true)&&!win.SignageMotion?'演出プログラムが読み込めません':''].filter(Boolean).join(' ｜ ');$('status').className='data-status '+(problem||m.state==='stale'?'error':m.paused||m.snapshot||storageWarning?'warning':'');
     syncLocation();
+    if($('search-dialog').open&&searchQuery)updateSearch();
     clearTimeout(expiryTimer);
     if(source?.mode==='live'&&m.usable){const end=Math.min(source.at,Date.parse(source.data.location_data.time))+TTL+1;expiryTimer=setTimeout(render,Math.max(1,end-Date.now()));}
   }
@@ -447,6 +508,7 @@ function init(doc){
     draftWindows=settings.windows.map(w=>({...w}));drawWindows();
     $('animation').checked=settings.animation??true;$('flap-speed').value=String(settings.flapSpeed??7);
     $('effects').checked=settings.effects??true;$('auto-sound').checked=settings.autoSound??false;$('sound-volume').value=String(settings.volume??30);$('button-sound').checked=settings.buttonSound??true;updateMotionForm();
+    $('url-session-notice').hidden=!temporarySettings;
     $('nearest-auto').checked=settings.nearestAuto??false;$('nearest-manual').checked=settings.nearestManual??false;
     $('location-minutes').value=String(settings.locationMinutes??10);$('merge-cityhall').checked=settings.mergeCityHall??true;updateLocationForm();
     $('settings-error').textContent='';$('snapshot-error').textContent='';$('snapshot').value='';pending=null;
@@ -458,6 +520,54 @@ function init(doc){
     if(selected>=0&&$('panel-editors').children[selected])$('panel-editors').children[selected].scrollIntoView({block:'nearest'});
   }
   $('add-panel-main').onclick=()=>openSettings(-1,true);
+  // Opening the original site uses the same tab; pagehide stops updates, and
+  // pageshow already resumes the normal foreground update loop.
+  $('network-main').onclick=async()=>{
+    if(navigating)return;
+    navigating=true;
+    try{
+      if(settings.buttonSound??true){
+        const played=await Promise.race([Promise.resolve(sound?.beep()),new Promise(r=>win.setTimeout(()=>r(false),800))]);
+        if(played)await new Promise(r=>win.setTimeout(r,145));
+      }
+      win.location.assign(NETWORK_URL);
+    }finally{navigating=false;}
+  };
+  const fullscreen=fullscreenControl(doc),fullButton=$('fullscreen-main');
+  function updateFullscreen(){
+    fullButton.hidden=!fullscreen.supported;
+    const active=fullscreen.active();
+    fullButton.classList.toggle('is-fullscreen',active);
+    fullButton.setAttribute('aria-label',active?'全画面解除':'全画面表示');
+    fullButton.title=active?'全画面解除':'全画面表示';
+  }
+  fullButton.onclick=()=>{
+    sound?.beep(); // requestFullscreen itself must be called synchronously by this user action.
+    fullscreen.toggle().then(updateFullscreen).catch(()=>{$('status').textContent='このブラウザでは全画面表示を開始できませんでした。';updateFullscreen();});
+  };
+  doc.addEventListener('fullscreenchange',updateFullscreen);
+  doc.addEventListener('webkitfullscreenchange',updateFullscreen);
+  updateFullscreen();
+  function updateSearch(){
+    const result=searchVehicle(source,searchQuery,Date.now()),area=$('search-result');
+    area.replaceChildren();
+    $('search-meta').textContent=result.sourceTime?(result.snapshot?'保存データ（再現試験）':'API情報時刻')+'：'+result.sourceTime+(!result.snapshot&&(!online()||failure)?'（最終取得情報）':''):'';
+    const messages={invalid:'1～4桁の車号を入力してください。',unavailable:'車両情報を取得できません。',stale:'取得情報が古いため検索できません。更新してください。','not-found':'該当車両は現在の取得データにありません。'};
+    if(result.state!=='found'){area.textContent=messages[result.state]??'検索できません。';return;}
+    const v=result.vehicle,card=make('div',null,'search-vehicle');
+    card.append(make('span',v.trainNo+'号','search-car'));
+    if(v.course)card.append(make('span',String(v.course),'route-chip route-'+v.course));
+    card.append(make('strong',v.destination));
+    if(v.lowFloor)card.append(wheel());
+    card.append(make('span','現在地：'+v.currentLocation,'search-detail'));
+    area.append(card);
+  }
+  $('search-main').onclick=()=>{
+    sound?.beep();$('search-dialog').showModal();
+    if(searchQuery)updateSearch();else{$('search-result').textContent='';$('search-meta').textContent='';}
+    $('search-number').focus();$('search-number').select();
+  };
+  $('search-form').onsubmit=e=>{e.preventDefault();sound?.beep();searchQuery=$('search-number').value;updateSearch();};
   $('add-panel').onclick=()=>{if(draftPanels.length<4){draftPanels=addPanel(draftPanels);drawEditors(draftPanels.length-1);}};
   for(const b of doc.querySelectorAll('[data-close]'))b.onclick=()=>{if(b.dataset.close==='settings-dialog'&&selectingFile)return;$(b.dataset.close).close();};
   function updateLocationForm(){
@@ -489,7 +599,7 @@ function init(doc){
       const panels=draftPanels.map(clonePanel);validatePanels(panels);
       const s=validateSettings({...clonePanel(panels[0]),panels,layout:$('layout').value,auto,interval,windows:draftWindows.map(w=>({...w})),animation:$('animation').checked,flapSpeed:Number($('flap-speed').value),effects:$('effects').checked,autoSound:$('auto-sound').checked,volume:Number($('sound-volume').value),buttonSound:$('button-sound').checked,nearestAuto:$('nearest-auto').checked,nearestManual:$('nearest-manual').checked,locationMinutes:Number($('location-minutes').value),mergeCityHall:$('merge-cityhall').checked});
       if(pending&&isBusy())throw Error('実データの取得が終わってから決定してください。');
-      settings=s;storageWarning=saveSettings(storage,settings);configureSound();
+      settings=s;storageWarning=saveSessionSettings(storage,settings,temporarySettings);configureSound();
       if(pending){source=pending;failure='';pending=null;}
       loop.configure({auto:settings.auto,interval:settings.interval,snapshot:source?.mode==='snapshot',windows:settings.windows},{resume:true});
       $('settings-dialog').close();syncLocation(true);forceMotion=settings.animation;render('settings');
@@ -508,9 +618,9 @@ function init(doc){
   win.addEventListener('offline',()=>{loop.configure({online:false});render();});
   win.addEventListener('online',()=>{loop.configure({online:true},{resume:true});render();});
   win.addEventListener('pagehide',()=>{locator?.configure({auto:false,manual:false});sound?.hide();loop.configure({visible:false});motions.forEach(m=>m?.dispose());motions=[];});
-  win.addEventListener('pageshow',e=>{if(e.persisted){if(interacted&&!doc.hidden)sound?.unlock();loop.configure({visible:!doc.hidden,online:online()},{resume:true});render();}});
+  win.addEventListener('pageshow',e=>{if(e.persisted){navigating=false;updateFullscreen();if(interacted&&!doc.hidden)sound?.unlock();loop.configure({visible:!doc.hidden,online:online()},{resume:true});render();}});
   render();
   if(!doc.hidden&&online()&&!loop.state().paused)loop.start(true);
 }
-return {init,model,models,validateSettings,getPanels,validatePanels,addPanel,unpackSnapshot,fetchData,abbreviation,loadSettings,saveSettings,createUpdateLoop,validateWindows,isPaused,nextBoundary,jstMinute,DEFAULT,STORAGE_KEY};
+return {init,model,models,applyUrlSettings,saveSessionSettings,displayTimeParts,normalizeTrainNo,searchVehicle,fullscreenControl,NETWORK_URL,validateSettings,getPanels,validatePanels,addPanel,unpackSnapshot,fetchData,abbreviation,loadSettings,saveSettings,createUpdateLoop,validateWindows,isPaused,nextBoundary,jstMinute,DEFAULT,STORAGE_KEY};
 });
