@@ -208,7 +208,7 @@ a.panel-button{text-decoration:none}
 .service-row .service{flex:1 1 0}
 
 /* v0.2.2: current location and car rows share caption width, font and height. */
-.train-location,.train-bottom{width:100%;min-width:0;container-type:inline-size;display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:3px;--detail-size:clamp(10px,13cqi,24px);--detail-height:clamp(18px,19cqi,38px)}
+.train-location,.train-bottom{width:100%;min-width:0;container-type:inline-size;display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:5px;--detail-size:clamp(10px,13cqi,24px);--detail-height:clamp(18px,19cqi,38px)}
 .location-caption,.car-caption{width:3em;font-size:clamp(8px,9cqi,17px);line-height:1;white-space:nowrap;color:var(--white)}
 .car-caption{text-align:right}
 .train-location .location-flap,.train-location .location{
@@ -285,7 +285,7 @@ a.panel-button{text-decoration:none}
 <body>
 <main class="app">
   <header class="app-heading">
-    <div class="app-brand"><h1>モバイルサイネージ</h1><span class="version-label">v1.0.1</span></div>
+    <div class="app-brand"><h1>モバイルサイネージ</h1><span class="version-label">v1.0.2</span></div>
     <div class="app-heading-actions">
       <button id="settings-main" type="button" class="panel-button header-text-button">設定 <span aria-hidden="true">≡</span></button>
       <button id="fullscreen-main" type="button" class="panel-button fullscreen-button" aria-label="全画面表示" title="全画面表示" hidden>
@@ -2005,7 +2005,7 @@ return {MAX_ACCURACY,INTERVALS,DEFAULT_MINUTES,distance,choose,requestPosition,c
 
 </script>
 <script>
-/* モバイルサイネージ v1.0.1 — 表示、更新、設定。 */
+/* モバイルサイネージ v1.0.2 — 表示、更新、設定。 */
 (function(root,factory){
   const C=typeof module==='object'&&module.exports?require('./signage-core.js'):root.SignageCore;
   const L=typeof module==='object'&&module.exports?require('./signage-location.js'):root.SignageLocation;
